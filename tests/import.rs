@@ -102,7 +102,7 @@ fn rejected(case: &Case, options: &ImportOptions) -> String {
     assert_eq!(case.text(), before, "the worksheet must be unchanged");
     assert_eq!(case.files(), files, "no file may be left behind");
     match err {
-        ImportError::Rejected(m) => m,
+        ImportError::Rejected(m) => m.to_string(),
         other => panic!("expected a rejection, got {other:?}"),
     }
 }
@@ -901,4 +901,115 @@ fn failed_import_leaves_content_and_mtime() {
     let mtime = fs::metadata(&case.ws).unwrap().modified().unwrap();
     rejected(&case, &case.options("heart"));
     assert_eq!(fs::metadata(&case.ws).unwrap().modified().unwrap(), mtime);
+}
+
+/// The problem of a rejected import, after checking that nothing changed.
+fn problem(case: &Case, options: &ImportOptions) -> import::Problem {
+    let before = case.text();
+    match import::run(options).unwrap_err() {
+        ImportError::Rejected(p) | ImportError::Usage(p) => {
+            assert_eq!(case.text(), before, "the worksheet must be unchanged");
+            p
+        }
+        other => panic!("expected a rejection, got {other:?}"),
+    }
+}
+
+#[test]
+fn rejections_report_code_file_and_pointer() {
+    use pixel_perfect::Code;
+    let readme = fixture("valid/readme-example.yaml");
+    let case = Case::from_fixture(&readme, &rgba_png(&small()));
+    let ws = Some(case.ws.clone());
+    let png = Some(case.png.clone());
+    let check =
+        |options: &ImportOptions, code: Code, file: &Option<PathBuf>, pointer: Option<&str>| {
+            let p = problem(&case, options);
+            assert_eq!(
+                (p.code, &p.file, p.pointer.as_deref()),
+                (code, file, pointer),
+                "{p}"
+            );
+        };
+
+    check(
+        &case.options("heart"),
+        Code::ImportSpriteExists,
+        &ws,
+        Some("/sprites/0"),
+    );
+    check(
+        &case.options("warm"),
+        Code::ImportPaletteExists,
+        &ws,
+        Some("/palettes/0"),
+    );
+    let mut o = case.options("a/b");
+    o.export = true;
+    check(&o, Code::ImportUnexportableId, &ws, None);
+    let mut o = case.options("x");
+    o.palette = Some("nope".into());
+    check(&o, Code::ImportPaletteNotFound, &ws, None);
+    let mut o = case.options("x");
+    o.palette = Some("warm".into());
+    check(&o, Code::ImportColorNotInPalette, &png, None);
+    let mut o = case.options("x");
+    o.max_colors = 2;
+    check(&o, Code::ImportTooManyColors, &png, None);
+    let mut o = case.options("x");
+    o.scale = 2;
+    check(&o, Code::ImportNotEnlarged, &png, None);
+    check(&case.options(""), Code::CliUsage, &None, None);
+    let mut o = case.options("x");
+    o.worksheet = case.ws.with_file_name("missing.yaml");
+    check(&o, Code::InputUnreadable, &Some(o.worksheet.clone()), None);
+    let mut o = case.options("x");
+    o.worksheet = case.ws.with_extension("xml");
+    check(
+        &o,
+        Code::InputUnsupportedExtension,
+        &Some(o.worksheet.clone()),
+        None,
+    );
+
+    let not_png = Case::from_fixture(&readme, b"GIF89a");
+    let p = problem(&not_png, &not_png.options("x"));
+    assert_eq!(
+        (p.code, p.file),
+        (Code::ImportUnsupportedImage, Some(not_png.png.clone()))
+    );
+
+    let flow = Case::from_fixture(&fixture("import/yaml/flow.yaml"), &rgba_png(&small()));
+    let p = problem(&flow, &flow.options("coin"));
+    assert_eq!(
+        (p.code, p.file),
+        (Code::ImportUnsupportedLayout, Some(flow.ws.clone()))
+    );
+
+    // An editor that changes the original text fails the checks.
+    let bad = |text: &str, format, additions: &[Addition]| {
+        edit::add(text, format, additions).map(|t| t.replacen("heart", "hearth", 1))
+    };
+    let before = case.text();
+    let Err(ImportError::Rejected(p)) = import::run_with(&case.options("coin"), bad) else {
+        panic!("expected a rejection");
+    };
+    assert_eq!(case.text(), before);
+    assert_eq!(
+        (p.code, p.file),
+        (Code::ImportVerificationFailed, ws.clone())
+    );
+}
+
+#[test]
+fn problem_text_is_unchanged() {
+    let case = Case::from_fixture(&fixture("valid/readme-example.yaml"), &rgba_png(&small()));
+    let p = problem(&case, &case.options("heart"));
+    assert_eq!(
+        p.to_string(),
+        format!(
+            "{}: /sprites/0: sprite \"heart\" already exists",
+            case.ws.display()
+        )
+    );
 }

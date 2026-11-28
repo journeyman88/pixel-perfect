@@ -25,6 +25,7 @@ pub mod error;
 pub mod export;
 pub mod import;
 pub mod input;
+pub mod log;
 pub mod model;
 pub mod raster;
 pub mod render;
@@ -37,7 +38,7 @@ pub mod webp;
 
 use std::path::Path;
 
-pub use error::{Diagnostic, LoadError, Location};
+pub use error::{Code, Diagnostic, Level, LoadError, Location};
 pub use input::Format;
 pub use semantic::ResolvedWorksheet;
 
@@ -68,6 +69,7 @@ pub fn load_value(value: serde_json::Value) -> Result<ResolvedWorksheet, LoadErr
     }
     let model: model::Worksheet = serde_json::from_value(value).map_err(|e| {
         vec![Diagnostic::new(
+            Code::ModelMismatch,
             Location::Unknown,
             format!("schema-valid worksheet does not match the model: {e}"),
         )]

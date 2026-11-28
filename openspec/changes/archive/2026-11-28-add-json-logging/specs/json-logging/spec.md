@@ -226,7 +226,7 @@ The codes SHALL be:
 | `PP-000030` | `import` | `palette-exists` | error | The id of the new palette is taken. |
 | `PP-000031` | `import` | `unexportable-id` | error | `--export` with an id containing `/`. |
 | `PP-000032` | `import` | `palette-not-found` | error | `--palette` names no palette. |
-| `PP-000033` | `import` | `unsupported-image` | error | Not a PNG, an animated PNG, or 16-bit samples without an exact 8-bit value. |
+| `PP-000033` | `import` | `unsupported-image` | error | An image that cannot be imported: not a PNG, an animated PNG, 16-bit samples without an exact 8-bit value, or no visible pixel. |
 | `PP-000034` | `import` | `not-enlarged` | error | With `--scale N`, an N×N block that is not one color, or a size not a multiple of N. |
 | `PP-000035` | `import` | `too-many-colors` | error | More colors than `--max-colors` or the alphabet allows. |
 | `PP-000036` | `import` | `color-not-in-palette` | error | With `--palette`, a color of the PNG missing from it. |
@@ -251,8 +251,8 @@ the table gives.
 - **THEN** the message has `code` `PP-00000A`, `pointer` `/sprites/0`, and `extendedData` `{"keyword":"required"}`
 
 #### Scenario: Longer loop
-- **WHEN** sequence `night` of 4 s loops every 12 s because of its animated layers
-- **THEN** a message has `level` `info`, `code` `PP-000025`, `pointer` `/sequences/night`, and `extendedData` `{"loop":{"num":12,"den":1},"duration":{"num":4,"den":1}}`
+- **WHEN** sequence `night`, the first sequence of the worksheet, lasts 4 s and loops every 12 s because of its animated layers
+- **THEN** a message has `level` `info`, `code` `PP-000025`, `pointer` `/sequences/0`, and `extendedData` `{"loop":{"num":12,"den":1},"duration":{"num":4,"den":1}}`
 
 #### Scenario: Every code covered
 - **WHEN** the test suite runs

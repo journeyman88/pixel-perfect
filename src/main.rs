@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The pixel-perfect Authors
 
+use std::ffi::OsString;
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -11,14 +14,25 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use notify::{RecursiveMode, Watcher};
 use pixel_perfect::export::{self, OutputFormat, RenderError, RenderOptions, RenderReport};
 use pixel_perfect::import::{self, ImportError, ImportOptions};
-use pixel_perfect::{LoadError, ResolvedWorksheet, watch};
+use pixel_perfect::log::{LogFormat, Sink};
+use pixel_perfect::{Code, LoadError, ResolvedWorksheet, watch};
 
 /// Renders lossless pixel art from declarative worksheets.
 #[derive(Parser)]
 #[command(version, about)]
 struct Cli {
+    /// Format of the messages on standard error: text, or one JSON object
+    /// per line (see schema/logging.schema.json).
+    #[arg(long, global = true, value_enum, default_value_t = Log::Human)]
+    log_format: Log,
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Log {
+    Human,
+    Json,
 }
 
 #[derive(Subcommand)]
@@ -77,6 +91,20 @@ enum Command {
         dry_run: bool,
     },
 }
+
+impl Command {
+    fn name(&self) -> &'static str {
+        match self {
+            Command::Validate { .. } => "validate",
+            Command::Render { .. } => "render",
+            Command::Watch { .. } => "watch",
+            Command::Import { .. } => "import",
+        }
+    }
+}
+
+/// The subcommand names, for `run/start` when the command line does not parse.
+const COMMANDS: &[&str] = &["validate", "render", "watch", "import"];
 
 /// The worksheet and render options, shared by `render` and `watch` so that
 /// the two commands always accept the same options.
@@ -148,27 +176,64 @@ const OK: u8 = 0;
 const INVALID: u8 = 1;
 /// Usage error, unreadable or unsupported file, or write failure.
 const USAGE: u8 = 2;
+/// A panic: the exit code Rust uses for one.
+const PANIC: u8 = 101;
+
+/// The sink of the command, shared with the panic hook.
+static SINK: OnceLock<Sink> = OnceLock::new();
 
 fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
-        Err(e) => {
-            let _ = e.print();
-            return ExitCode::from(if e.use_stderr() { USAGE } else { OK });
+        Err(e) => return ExitCode::from(usage_error(&e)),
+    };
+    let format = match cli.log_format {
+        Log::Human => LogFormat::Human,
+        Log::Json => LogFormat::Json,
+    };
+    let sink: &'static Sink = SINK.get_or_init(|| Sink::new(format));
+    if format == LogFormat::Json {
+        panic::set_hook(Box::new(|info| {
+            let location = info
+                .location()
+                .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()));
+            if let Some(sink) = SINK.get() {
+                sink.panic(info.payload(), location);
+            }
+        }));
+    }
+    sink.start(Some(cli.command.name()));
+    let code = match format {
+        LogFormat::Human => run(cli.command, sink),
+        // A panic that reaches the command still ends the log with `run/end`.
+        LogFormat::Json => {
+            panic::catch_unwind(AssertUnwindSafe(|| run(cli.command, sink))).unwrap_or(PANIC)
         }
     };
-    let threads = match &cli.command {
+    sink.end(code);
+    ExitCode::from(code)
+}
+
+/// Runs the command, returning its exit code.
+fn run(command: Command, sink: &'static Sink) -> u8 {
+    test_panic();
+    let threads = match &command {
         Command::Render { args } | Command::Watch { args } => args.threads.map(usize::from),
         _ => None,
     };
     if let Err(e) = configure_threads(threads) {
-        eprintln!("cannot start the worker threads: {e}");
-        return ExitCode::from(USAGE);
+        sink.error(
+            Code::CliThreads,
+            None,
+            format!("cannot start the worker threads: {e}"),
+            format!("cannot start the worker threads: {e}"),
+        );
+        return USAGE;
     }
-    let code = match cli.command {
-        Command::Validate { files } => validate(&files),
-        Command::Render { args } => render(&args.worksheet, &args.options()),
-        Command::Watch { args } => watch(&args.worksheet, &args.options()),
+    match command {
+        Command::Validate { files } => validate(&files, sink),
+        Command::Render { args } => render(&args.worksheet, &args.options(), sink),
+        Command::Watch { args } => watch(&args.worksheet, &args.options(), sink),
         Command::Import {
             worksheet,
             png,
@@ -180,23 +245,82 @@ fn main() -> ExitCode {
             export,
             max_colors,
             dry_run,
-        } => import(&ImportOptions {
-            worksheet,
-            png,
-            id,
-            palette,
-            palette_id,
-            scale,
-            description,
-            export,
-            max_colors,
-            dry_run,
-        }),
-    };
-    ExitCode::from(code)
+        } => import(
+            &ImportOptions {
+                worksheet,
+                png,
+                id,
+                palette,
+                palette_id,
+                scale,
+                description,
+                export,
+                max_colors,
+                dry_run,
+            },
+            sink,
+        ),
+    }
 }
 
-/// Loads a worksheet, printing its problems. Returns the exit code on failure.
+/// In debug builds, panics when `PIXEL_PERFECT_TEST_PANIC` is set, so that
+/// tests can check how panics are reported: `main` panics on the main
+/// thread, `rayon` on a worker thread.
+fn test_panic() {
+    #[cfg(debug_assertions)]
+    match std::env::var("PIXEL_PERFECT_TEST_PANIC").as_deref() {
+        Ok("rayon") => {
+            rayon::join(|| (), || panic!("test panic on a worker thread"));
+        }
+        Ok(_) => panic!("test panic requested by PIXEL_PERFECT_TEST_PANIC"),
+        Err(_) => {}
+    }
+}
+
+/// Reports a command line that clap cannot parse, and returns the exit code.
+/// With `--log-format json` among the arguments the error is a `cli/usage`
+/// message framed by `run/start` and `run/end`; otherwise, and for `--help`
+/// and `--version`, clap prints it as usual.
+fn usage_error(e: &clap::Error) -> u8 {
+    use clap::error::ErrorKind;
+    let code = if e.use_stderr() { USAGE } else { OK };
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let help = matches!(
+        e.kind(),
+        ErrorKind::DisplayHelp
+            | ErrorKind::DisplayVersion
+            | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+    );
+    if help || !json_requested(&args) {
+        let _ = e.print();
+        return code;
+    }
+    let sink = Sink::new(LogFormat::Json);
+    let command = args
+        .iter()
+        .filter_map(|a| a.to_str())
+        .find(|a| !a.starts_with('-'))
+        .filter(|a| COMMANDS.contains(a));
+    sink.start(command);
+    let text = e.render().to_string();
+    sink.error(
+        Code::CliUsage,
+        None,
+        text.trim_end().to_owned(),
+        text.trim_end().to_owned(),
+    );
+    sink.end(code);
+    code
+}
+
+/// True if the arguments ask for `--log-format json`.
+fn json_requested(args: &[OsString]) -> bool {
+    args.iter().enumerate().any(|(i, a)| {
+        a == "--log-format=json"
+            || (a == "--log-format" && args.get(i + 1).is_some_and(|v| v == "json"))
+    })
+}
+
 /// Worker threads to use when neither `--threads` nor `RAYON_NUM_THREADS`
 /// says: the physical CPU cores, at most the CPUs this process may use.
 /// Measured on an 8-core, 16-thread machine, using every logical thread gave
@@ -220,25 +344,26 @@ fn configure_threads(requested: Option<usize>) -> Result<(), rayon::ThreadPoolBu
         .build_global()
 }
 
-fn load(path: &Path) -> Result<ResolvedWorksheet, u8> {
+/// Loads a worksheet, reporting its problems. Returns the exit code on failure.
+fn load(path: &Path, sink: &Sink) -> Result<ResolvedWorksheet, (u8, usize)> {
     pixel_perfect::load_file(path).map_err(|e| match e {
         LoadError::Invalid { diagnostics } => {
             for d in &diagnostics {
-                eprintln!("{}: {d}", path.display());
+                sink.diagnostic(path, d);
             }
-            INVALID
+            (INVALID, diagnostics.len())
         }
         e => {
-            eprintln!("{e}");
-            USAGE
+            sink.load_error(&e);
+            (USAGE, 1)
         }
     })
 }
 
-fn validate(files: &[PathBuf]) -> u8 {
+fn validate(files: &[PathBuf], sink: &Sink) -> u8 {
     files
         .iter()
-        .map(|path| load(path).err().unwrap_or(OK))
+        .map(|path| load(path, sink).err().map_or(OK, |(code, _)| code))
         .max()
         .unwrap_or(OK)
 }
@@ -256,36 +381,21 @@ enum Rendered {
 
 /// Loads and renders `path`, printing notices and diagnostics as `render`
 /// does. Shared by `render` and `watch`.
-fn render_once(path: &Path, options: &RenderOptions) -> Rendered {
-    let ws = match pixel_perfect::load_file(path) {
+fn render_once(path: &Path, options: &RenderOptions, sink: &Sink) -> Rendered {
+    let ws = match load(path, sink) {
         Ok(ws) => ws,
-        Err(LoadError::Invalid { diagnostics }) => {
-            for d in &diagnostics {
-                eprintln!("{}: {d}", path.display());
-            }
-            return Rendered::Failed {
-                code: INVALID,
-                problems: diagnostics.len(),
-            };
-        }
-        Err(e) => {
-            eprintln!("{e}");
-            return Rendered::Failed {
-                code: USAGE,
-                problems: 1,
-            };
-        }
+        Err((code, problems)) => return Rendered::Failed { code, problems },
     };
     match export::render_report(&ws, options) {
         Ok(report) => {
             for notice in &report.plan.notices {
-                eprintln!("{}: note: {notice}", path.display());
+                sink.notice(path, notice);
             }
             Rendered::Done(report)
         }
         Err(RenderError::Plan(diagnostics)) => {
             for d in &diagnostics {
-                eprintln!("{}: {d}", path.display());
+                sink.diagnostic(path, d);
             }
             Rendered::Failed {
                 code: INVALID,
@@ -293,7 +403,7 @@ fn render_once(path: &Path, options: &RenderOptions) -> Rendered {
             }
         }
         Err(e) => {
-            eprintln!("{e}");
+            sink.render_error(path, &e);
             Rendered::Failed {
                 code: USAGE,
                 problems: 1,
@@ -302,11 +412,25 @@ fn render_once(path: &Path, options: &RenderOptions) -> Rendered {
     }
 }
 
-fn render(path: &Path, options: &RenderOptions) -> u8 {
-    match render_once(path, options) {
-        Rendered::Done(_) => OK,
-        Rendered::Failed { code, .. } => code,
+/// Renders once and reports the outcome; `index` is the render number of
+/// `watch`.
+fn render_reported(path: &Path, options: &RenderOptions, sink: &Sink, index: Option<usize>) -> u8 {
+    let start = Instant::now();
+    match render_once(path, options, sink) {
+        Rendered::Done(report) => {
+            let manifest = options.output_path.join("manifest.json");
+            sink.render_completed(path, &report, &manifest, start.elapsed(), index);
+            OK
+        }
+        Rendered::Failed { code, problems } => {
+            sink.render_failed(path, problems, index);
+            code
+        }
     }
+}
+
+fn render(path: &Path, options: &RenderOptions, sink: &Sink) -> u8 {
+    render_reported(path, options, sink, None)
 }
 
 /// How long `watch` waits after a change for the next one, before rendering:
@@ -321,6 +445,7 @@ const MAX_WAIT: Duration = Duration::from_secs(2);
 struct WatchSession<'a> {
     path: &'a Path,
     options: &'a RenderOptions,
+    sink: &'a Sink,
     renders: usize,
 }
 
@@ -331,47 +456,32 @@ impl watch::Session for WatchSession<'_> {
 
     fn render(&mut self) {
         self.renders += 1;
-        let n = self.renders;
-        let start = Instant::now();
-        match render_once(self.path, self.options) {
-            Rendered::Done(report) => eprintln!(
-                "[{n}] rendered: {} written, {} unchanged, {} ms",
-                report.written,
-                report.unchanged,
-                start.elapsed().as_millis()
-            ),
-            Rendered::Failed { problems, .. } => eprintln!(
-                "[{n}] failed: {problems} {}",
-                if problems == 1 {
-                    "diagnostic"
-                } else {
-                    "diagnostics"
-                }
-            ),
-        }
+        render_reported(self.path, self.options, self.sink, Some(self.renders));
     }
 
     fn missing(&mut self) {
-        eprintln!(
-            "{}: missing, waiting for it to come back",
-            self.path.display()
-        );
+        self.sink.missing(self.path);
     }
 }
 
 /// Renders `path`, then again after every change, until Ctrl+C. Returns 2 if
 /// the worksheet cannot be used or watched at start, 0 when interrupted.
-fn watch(path: &Path, options: &RenderOptions) -> u8 {
+fn watch(path: &Path, options: &RenderOptions, sink: &'static Sink) -> u8 {
     // A missing file or an unsupported extension ends the command at start;
     // an invalid worksheet does not: `watch` waits for a fix.
     if let Err(e @ (LoadError::Io { .. } | LoadError::UnsupportedExtension { .. })) =
         pixel_perfect::load_file(path)
     {
-        eprintln!("{e}");
+        sink.load_error(&e);
         return USAGE;
     }
     let Some(name) = path.file_name().map(|n| n.to_owned()) else {
-        eprintln!("{}: not a file", path.display());
+        sink.error(
+            Code::InputUnreadable,
+            Some(path),
+            "not a file".into(),
+            format!("{}: not a file", path.display()),
+        );
         return USAGE;
     };
     // Watch the directory, not the file: editors that save by renaming a
@@ -391,18 +501,33 @@ fn watch(path: &Path, options: &RenderOptions) -> u8 {
                 let _ = events.send(watch::Signal::Changed);
             }
             Ok(_) => {}
-            Err(e) => eprintln!("watch: {e}"),
+            Err(e) => sink.error(
+                Code::WatchFailed,
+                None,
+                e.to_string(),
+                format!("watch: {e}"),
+            ),
         }
     });
     let mut watcher = match watcher {
         Ok(w) => w,
         Err(e) => {
-            eprintln!("watch: cannot start the file watcher: {e}");
+            sink.error(
+                Code::WatchFailed,
+                None,
+                format!("cannot start the file watcher: {e}"),
+                format!("watch: cannot start the file watcher: {e}"),
+            );
             return USAGE;
         }
     };
     if let Err(e) = watcher.watch(&dir, RecursiveMode::NonRecursive) {
-        eprintln!("{}: cannot watch: {e}", dir.display());
+        sink.error(
+            Code::WatchFailed,
+            Some(&dir),
+            format!("cannot watch: {e}"),
+            format!("{}: cannot watch: {e}", dir.display()),
+        );
         return USAGE;
     }
     // First Ctrl+C: stop after the render in progress. Second: exit now.
@@ -413,7 +538,12 @@ fn watch(path: &Path, options: &RenderOptions) -> u8 {
         }
         let _ = tx.send(watch::Signal::Stop);
     }) {
-        eprintln!("watch: cannot handle Ctrl+C: {e}");
+        sink.error(
+            Code::WatchFailed,
+            None,
+            format!("cannot handle Ctrl+C: {e}"),
+            format!("watch: cannot handle Ctrl+C: {e}"),
+        );
         return USAGE;
     }
     watch::run(
@@ -423,35 +553,34 @@ fn watch(path: &Path, options: &RenderOptions) -> u8 {
         &mut WatchSession {
             path,
             options,
+            sink,
             renders: 0,
         },
     );
     OK
 }
 
-fn import(options: &ImportOptions) -> u8 {
+fn import(options: &ImportOptions, sink: &Sink) -> u8 {
     match import::run(options) {
         Ok(imported) => {
             if options.dry_run {
                 print!("{}", imported.text);
-                eprintln!("{}", imported.summary);
-            } else {
-                println!("{}", imported.summary);
             }
+            sink.imported(&options.worksheet, &imported, options.dry_run);
             OK
         }
         Err(ImportError::InvalidWorksheet { diagnostics }) => {
             for d in &diagnostics {
-                eprintln!("{}: {d}", options.worksheet.display());
+                sink.diagnostic(&options.worksheet, d);
             }
             INVALID
         }
-        Err(ImportError::Rejected(message)) => {
-            eprintln!("{message}");
+        Err(ImportError::Rejected(problem)) => {
+            sink.problem(&problem);
             INVALID
         }
-        Err(ImportError::Usage(message)) => {
-            eprintln!("{message}");
+        Err(ImportError::Usage(problem)) => {
+            sink.problem(&problem);
             USAGE
         }
     }

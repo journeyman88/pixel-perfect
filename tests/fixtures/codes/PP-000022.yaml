@@ -1,0 +1,128 @@
+# Flipbooks at many prime rates: their common clock overflows.
+palettes:
+  - id: p
+    colors:
+      - { char: a, rgba: [0, 0, 0] }
+      - { char: b, rgba: [255, 255, 255] }
+sprites:
+  - { id: a, _palette: p, lines: ["a"] }
+  - { id: b, _palette: p, lines: ["b"] }
+flipbooks:
+  - id: f0
+    width: 1
+    height: 1
+    fps: 97
+    frames:
+      - { _sprite: a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: b, coordinates: [0, 0], duration: 1 }
+  - id: f1
+    width: 1
+    height: 1
+    fps: 89
+    frames:
+      - { _sprite: a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: b, coordinates: [0, 0], duration: 1 }
+  - id: f2
+    width: 1
+    height: 1
+    fps: 83
+    frames:
+      - { _sprite: a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: b, coordinates: [0, 0], duration: 1 }
+  - id: f3
+    width: 1
+    height: 1
+    fps: 79
+    frames:
+      - { _sprite: a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: b, coordinates: [0, 0], duration: 1 }
+  - id: f4
+    width: 1
+    height: 1
+    fps: 73
+    frames:
+      - { _sprite: a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: b, coordinates: [0, 0], duration: 1 }
+  - id: f5
+    width: 1
+    height: 1
+    fps: 71
+    frames:
+      - { _sprite: a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: b, coordinates: [0, 0], duration: 1 }
+  - id: f6
+    width: 1
+    height: 1
+    fps: 67
+    frames:
+      - { _sprite: a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: b, coordinates: [0, 0], duration: 1 }
+  - id: f7
+    width: 1
+    height: 1
+    fps: 61
+    frames:
+      - { _sprite: a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: b, coordinates: [0, 0], duration: 1 }
+  - id: f8
+    width: 1
+    height: 1
+    fps: 59
+    frames:
+      - { _sprite: a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: b, coordinates: [0, 0], duration: 1 }
+  - id: f9
+    width: 1
+    height: 1
+    fps: 53
+    frames:
+      - { _sprite: a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: b, coordinates: [0, 0], duration: 1 }
+  - id: f10
+    width: 1
+    height: 1
+    fps: 47
+    frames:
+      - { _sprite: a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: b, coordinates: [0, 0], duration: 1 }
+  - id: f11
+    width: 1
+    height: 1
+    fps: 43
+    frames:
+      - { _sprite: a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: b, coordinates: [0, 0], duration: 1 }
+  - id: f12
+    width: 1
+    height: 1
+    fps: 41
+    frames:
+      - { _sprite: a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: b, coordinates: [0, 0], duration: 1 }
+  - id: f13
+    width: 1
+    height: 1
+    fps: 37
+    frames:
+      - { _sprite: a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: b, coordinates: [0, 0], duration: 1 }
+panels:
+  - id: stage
+    width: 1
+    height: 1
+    elements:
+      - { _flipbook: f0, coordinates: [0, 0] }
+      - { _flipbook: f1, coordinates: [0, 0] }
+      - { _flipbook: f2, coordinates: [0, 0] }
+      - { _flipbook: f3, coordinates: [0, 0] }
+      - { _flipbook: f4, coordinates: [0, 0] }
+      - { _flipbook: f5, coordinates: [0, 0] }
+      - { _flipbook: f6, coordinates: [0, 0] }
+      - { _flipbook: f7, coordinates: [0, 0] }
+      - { _flipbook: f8, coordinates: [0, 0] }
+      - { _flipbook: f9, coordinates: [0, 0] }
+      - { _flipbook: f10, coordinates: [0, 0] }
+      - { _flipbook: f11, coordinates: [0, 0] }
+      - { _flipbook: f12, coordinates: [0, 0] }
+      - { _flipbook: f13, coordinates: [0, 0] }
+exports: [/panels/stage]

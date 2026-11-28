@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::error::Diagnostic;
+use crate::error::{Code, Diagnostic};
 use crate::model::{Rgba, Worksheet};
 
 /// The transparent pixel character.
@@ -85,6 +85,7 @@ pub fn resolve_palettes(
                 ids.push(&ctx.ws.palettes[i].id);
                 let last = *ctx.stack.last().expect("in-progress node is on the stack");
                 diagnostics.push(Diagnostic::at(
+                    Code::InheritanceCycle,
                     format!("/palettes/{last}/_palette"),
                     cycle_message("palette", &ids),
                 ));
@@ -160,6 +161,7 @@ pub fn resolve_sprites(
                 ids.push(&ctx.ws.sprites[i].id);
                 let last = *ctx.stack.last().expect("in-progress node is on the stack");
                 diagnostics.push(Diagnostic::at(
+                    Code::InheritanceCycle,
                     format!("/sprites/{last}/_sprite"),
                     cycle_message("sprite", &ids),
                 ));
@@ -199,6 +201,7 @@ pub fn resolve_sprites(
                 let width = rows.first().map_or(0, Vec::len);
                 if let Some(r) = rows.iter().position(|row| row.len() != width) {
                     diagnostics.push(Diagnostic::at(
+                        Code::SpriteRowWidth,
                         at(&format!("/lines/{r}")),
                         format!(
                             "row {r} is {} pixels wide, but row 0 is {width}",
@@ -226,7 +229,7 @@ pub fn resolve_sprites(
                     let row = match key.parse::<usize>() {
                         Ok(r) if r < rows.len() => r,
                         _ => {
-                            diagnostics.push(Diagnostic::at(
+                            diagnostics.push(Diagnostic::at(Code::SpriteOverrideRow,
                                 pointer,
                                 format!(
                                     "row index {key} is out of range: base sprite {base_id:?} has {} rows",
@@ -239,7 +242,7 @@ pub fn resolve_sprites(
                     };
                     let chars: Vec<char> = value.chars().collect();
                     if chars.len() != width {
-                        diagnostics.push(Diagnostic::at(
+                        diagnostics.push(Diagnostic::at(Code::SpriteOverrideWidth,
                             pointer,
                             format!(
                                 "override is {} pixels wide, but base sprite {base_id:?} is {width}",
@@ -266,6 +269,7 @@ pub fn resolve_sprites(
             && w != resolved.width()
         {
             diagnostics.push(Diagnostic::at(
+                Code::SpriteDeclaredSize,
                 at("/width"),
                 format!(
                     "declared width {w} does not match the resolved width {}",
@@ -278,6 +282,7 @@ pub fn resolve_sprites(
             && h != resolved.height()
         {
             diagnostics.push(Diagnostic::at(
+                Code::SpriteDeclaredSize,
                 at("/height"),
                 format!(
                     "declared height {h} does not match the resolved height {}",
@@ -301,6 +306,7 @@ pub fn resolve_sprites(
                     Origin::Inherited => at("/_palette"),
                 };
                 diagnostics.push(Diagnostic::at(
+                    Code::SpriteUnknownChar,
                     pointer,
                     format!(
                         "character {ch:?} at row {r}, column {c} is not in palette {:?}",

@@ -15,7 +15,7 @@ use rayon::prelude::*;
 use serde::Serialize;
 
 use crate::animate::{self, Animation, MAX_FRAMES};
-use crate::error::Diagnostic;
+use crate::error::{Code, Diagnostic};
 use crate::model::{ElementSource, Panel, Transform, Transition};
 use crate::raster::{self, Image};
 use crate::semantic::ResolvedWorksheet;
@@ -179,7 +179,25 @@ pub struct Fraction {
 pub struct Plan {
     pub outputs: Vec<PlannedOutput>,
     /// Informational messages printed on standard error.
-    pub notices: Vec<String>,
+    pub notices: Vec<Notice>,
+}
+
+/// Information about a render that does not change its outcome.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub code: Code,
+    /// JSON Pointer of the resource the notice is about.
+    pub pointer: String,
+    /// The text printed after `note: `.
+    pub message: String,
+    /// Structured data of the notice (`extendedData`).
+    pub data: serde_json::Map<String, serde_json::Value>,
+}
+
+impl std::fmt::Display for Notice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
 }
 
 /// The `manifest.json` written next to the outputs, as defined by
@@ -303,6 +321,20 @@ pub enum RenderError {
     },
 }
 
+impl RenderError {
+    /// The code of the problem; a rejected plan reports each diagnostic with
+    /// its own code, and this is the code of the first one.
+    pub fn code(&self) -> Code {
+        match self {
+            RenderError::Plan(diagnostics) => {
+                diagnostics.first().map_or(Code::ModelMismatch, |d| d.code)
+            }
+            RenderError::Encode { .. } => Code::OutputEncode,
+            RenderError::Io { .. } => Code::OutputWrite,
+        }
+    }
+}
+
 /// BLAKE2b with an 8-byte digest (`b2sum -l 64`) of the id, as 16 hex digits.
 pub fn id_hash(id: &str) -> String {
     Blake2b::<U8>::digest(id.as_bytes())
@@ -393,7 +425,7 @@ impl SizeCheck {
         if bytes <= u128::from(self.limit) || !self.reported.insert(pointer.clone()) {
             return;
         }
-        self.diagnostics.push(Diagnostic::at(
+        self.diagnostics.push(Diagnostic::at(Code::RenderImageTooLarge,
             pointer,
             format!(
                 "{what} is {w}x{h} ({}), over the {} image size limit; raise it with --max-image-size",
@@ -542,9 +574,13 @@ fn plan_animation(
     collection: &str,
     id: &str,
     options: &RenderOptions,
-) -> Result<Fraction, String> {
-    let animation = Animation::new(ws, collection, id)
-        .map_err(|_| "the clock or the loop of this animation is too long to compute".to_owned())?;
+) -> Result<Fraction, (Code, String)> {
+    let animation = Animation::new(ws, collection, id).map_err(|_| {
+        (
+            Code::AnimationClockOverflow,
+            "the clock or the loop of this animation is too long to compute".to_owned(),
+        )
+    })?;
     // Frames are rendered and merged before `--scale`, and each is upscaled
     // only when it is encoded: the frames before merging are bounded at their
     // size before scaling. One final frame is checked by the size walk.
@@ -561,7 +597,7 @@ fn plan_animation(
     // A single frame over the limit is reported by the size walk.
     let limit = by_size.clamp(1, MAX_FRAMES);
     let ticks = animation.change_ticks(limit).map_err(|_| {
-        if by_size < MAX_FRAMES {
+        let message = if by_size < MAX_FRAMES {
             format!(
                 "the animation needs more than {limit} frames of {w}x{h}{before_scaling} (over {}), more than the {} image size limit; raise it with --max-image-size",
                 human_size(u128::from(frame_bytes) * (limit as u128 + 1)),
@@ -572,7 +608,8 @@ fn plan_animation(
                 "the animation needs more than {MAX_FRAMES} frames, the {} maximum",
                 options.format.label()
             )
-        }
+        };
+        (Code::AnimationTooManyFrames, message)
     })?;
     // With --single-frames no animated container is written, so its timing
     // limits do not apply.
@@ -580,19 +617,25 @@ fn plan_animation(
     } else if options.format == OutputFormat::Webp {
         let bound = animation.ms_frame_bound(&ticks, webp::MAX_DURATION_MS);
         if bound > MAX_FRAMES as u128 {
-            return Err(format!(
-                "the animation may need up to {bound} WebP frames, more than the {MAX_FRAMES} maximum (frames longer than {} ms are split)",
-                webp::MAX_DURATION_MS
+            return Err((
+                Code::AnimationTooManyFrames,
+                format!(
+                    "the animation may need up to {bound} WebP frames, more than the {MAX_FRAMES} maximum (frames longer than {} ms are split)",
+                    webp::MAX_DURATION_MS
+                ),
             ));
         }
     } else if let Some((tick, len)) = animation.delay_overflow(&ticks) {
         let (num, den) = time::reduced(len, animation.clock);
         let rates: Vec<String> = animation.rates.iter().map(u32::to_string).collect();
-        return Err(format!(
-            "a frame at {}/{} s lasts {num}/{den} s, which APNG cannot store exactly (denominator over 65535); it comes from combining the rates {} fps",
-            time::reduced(tick, animation.clock).0,
-            time::reduced(tick, animation.clock).1,
-            rates.join(", ")
+        return Err((
+            Code::AnimationApngDelay,
+            format!(
+                "a frame at {}/{} s lasts {num}/{den} s, which APNG cannot store exactly (denominator over 65535); it comes from combining the rates {} fps",
+                time::reduced(tick, animation.clock).0,
+                time::reduced(tick, animation.clock).1,
+                rates.join(", ")
+            ),
         ));
     }
     let (num, den) = time::reduced(animation.loop_len, animation.clock);
@@ -649,6 +692,7 @@ pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec
         } else {
             if let Some(problem) = file_name_problem(&id) {
                 diagnostics.push(Diagnostic::at(
+                    Code::RenderUnsafeId,
                     id_pointer,
                     format!("id {id:?} {problem}; use --safe-build to name files by hash"),
                 ));
@@ -663,6 +707,7 @@ pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec
                 "differs only by letter case from"
             };
             diagnostics.push(Diagnostic::at(
+                Code::RenderIdCollision,
                 id_pointer,
                 format!(
                     "id {id:?} {reason} {other:?}; their files would collide{}",
@@ -690,6 +735,7 @@ pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec
                 }
             };
             diagnostics.push(Diagnostic::at(
+                Code::RenderFormatSize,
                 id_pointer,
                 format!(
                     "scaled image {sw}x{sh} is too large for {}{hint}",
@@ -707,17 +753,25 @@ pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec
                         let (num, den) = time::reduced(q.duration, u64::from(q.fps));
                         let own = Fraction { num, den };
                         if own != seconds {
-                            notices.push(format!(
-                                "/sequences/{id} loops every {} s (its own duration is {} s) because of its animated layers",
-                                seconds_text(&seconds),
-                                seconds_text(&own)
-                            ));
+                            let mut data = serde_json::Map::new();
+                            data.insert("loop".into(), serde_json::json!(seconds));
+                            data.insert("duration".into(), serde_json::json!(own));
+                            notices.push(Notice {
+                                code: Code::SequenceLongerLoop,
+                                pointer: resource.clone(),
+                                message: format!(
+                                    "/sequences/{id} loops every {} s (its own duration is {} s) because of its animated layers",
+                                    seconds_text(&seconds),
+                                    seconds_text(&own)
+                                ),
+                                data,
+                            });
                         }
                     }
                     Some(seconds)
                 }
-                Err(message) => {
-                    diagnostics.push(Diagnostic::at(resource, message));
+                Err((code, message)) => {
+                    diagnostics.push(Diagnostic::at(code, resource, message));
                     continue;
                 }
             }

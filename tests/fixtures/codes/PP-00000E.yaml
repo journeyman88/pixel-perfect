@@ -1,0 +1,29 @@
+# seekFlipbook on a sprite element.
+palettes:
+  - id: p
+    colors:
+      - { char: a, rgba: [0, 0, 0] }
+      - { char: b, rgba: [255, 255, 255] }
+sprites:
+  - { id: s, _palette: p, lines: ["a"] }
+flipbooks:
+  - id: blink
+    width: 1
+    height: 1
+    fps: 1
+    frames:
+      - { _sprite: s, coordinates: [0, 0], duration: 1 }
+panels:
+  - id: stage
+    width: 4
+    height: 4
+    elements:
+      - { id: hero, _sprite: s, coordinates: [0, 0] }
+      - { id: anim, _flipbook: blink, coordinates: [1, 1] }
+timelines:
+  - id: walk
+    _panel: stage
+    fps: 1
+    duration: 4
+    transitions:
+      - { kind: seekFlipbook, _element: hero, frameIndex: 0, at: 1 }

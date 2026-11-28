@@ -1,0 +1,5 @@
+# NaN has no JSON equivalent.
+[[palettes]]
+id = "p"
+weight = nan
+colors = [{ char = "r", rgba = [255, 0, 0] }]

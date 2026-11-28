@@ -148,3 +148,77 @@ pub fn assert_error_within(diagnostics: &[Diagnostic], prefix: &str) {
 pub fn render(diagnostics: &[Diagnostic]) -> String {
     diagnostics.iter().map(|d| format!("  {d}\n")).collect()
 }
+
+/// `schema/logging.schema.json`, compiled once.
+fn logging_validator() -> &'static jsonschema::Validator {
+    static VALIDATOR: std::sync::OnceLock<jsonschema::Validator> = std::sync::OnceLock::new();
+    VALIDATOR.get_or_init(|| {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("schema/logging.schema.json");
+        let schema: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        jsonschema::draft202012::new(&schema).expect("logging schema compiles")
+    })
+}
+
+/// Parses the standard error of a `--log-format json` run: every line must
+/// be a JSON object valid against `schema/logging.schema.json`, the first
+/// must be `run/start` (the only one with `$schema`), the last `run/end`
+/// unless `ended` is false, and no other line may have `phase`. Every
+/// message must have the level of its code.
+pub fn log_lines(stderr: &[u8], ended: bool) -> Vec<Value> {
+    let text = std::str::from_utf8(stderr).expect("the log is UTF-8");
+    let lines: Vec<Value> = text
+        .lines()
+        .map(|line| {
+            let value: Value = serde_json::from_str(line)
+                .unwrap_or_else(|e| panic!("not a JSON line ({e}): {line:?}\nlog:\n{text}"));
+            let errors: Vec<String> = logging_validator()
+                .iter_errors(&value)
+                .map(|e| format!("{}: {e}", e.instance_path()))
+                .collect();
+            assert!(errors.is_empty(), "{line}\n{}", errors.join("\n"));
+            value
+        })
+        .collect();
+    assert!(!lines.is_empty(), "empty log");
+    assert_eq!(
+        lines[0]["code"], "PP-000001",
+        "first line is not run/start:\n{text}"
+    );
+    assert_eq!(lines[0]["$schema"], "urn:pixelPerfect:logging:v1");
+    if ended {
+        assert_eq!(
+            lines.last().unwrap()["code"],
+            "PP-000002",
+            "last line is not run/end:\n{text}"
+        );
+    }
+    for (i, line) in lines.iter().enumerate() {
+        let framing = i == 0 || (ended && i == lines.len() - 1);
+        if !framing {
+            assert!(
+                line.get("phase").is_none(),
+                "phase on a process line: {line}"
+            );
+            assert!(line.get("$schema").is_none(), "$schema after start: {line}");
+        }
+        let code = line["code"].as_str().unwrap();
+        let known = pixel_perfect::Code::ALL
+            .iter()
+            .find(|c| c.code() == code)
+            .unwrap_or_else(|| panic!("unknown code {code}"));
+        assert_eq!(line["domain"], known.domain(), "{line}");
+        assert_eq!(line["title"], known.title(), "{line}");
+        if *known != pixel_perfect::Code::RunEnd {
+            assert_eq!(line["level"], known.level().as_str(), "{line}");
+        }
+    }
+    lines
+}
+
+/// The codes of `lines`, in order.
+pub fn log_codes(lines: &[Value]) -> Vec<String> {
+    lines
+        .iter()
+        .map(|l| l["code"].as_str().unwrap().to_owned())
+        .collect()
+}

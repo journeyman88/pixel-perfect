@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::edit::Node;
+use crate::error::Code;
 use crate::import::alphabet;
 use crate::model::{Rgba, Worksheet};
 use crate::raster::{Image, TRANSPARENT};
@@ -70,7 +71,7 @@ pub type Generated = (Vec<(char, Rgba)>, Vec<String>);
 /// A new palette for `image`: one entry per distinct visible color, in order
 /// of first appearance, with characters taken from the import alphabet.
 /// Returns the entries and the sprite lines.
-pub fn new_palette(image: &Image, max_colors: usize) -> Result<Generated, String> {
+pub fn new_palette(image: &Image, max_colors: usize) -> Result<Generated, (Code, String)> {
     let mut order: Vec<Rgba> = Vec::new();
     let mut seen: HashSet<Rgba> = HashSet::new();
     for &p in image.pixels() {
@@ -79,14 +80,20 @@ pub fn new_palette(image: &Image, max_colors: usize) -> Result<Generated, String
         }
     }
     if order.is_empty() {
-        return Err("the image has no visible pixel: every pixel is fully transparent".into());
+        return Err((
+            Code::ImportUnsupportedImage,
+            "the image has no visible pixel: every pixel is fully transparent".into(),
+        ));
     }
     if order.len() > max_colors {
-        return Err(format!(
-            "the image has {} colors, more than --max-colors {max_colors}; the importer does not \
-             quantize: reduce the colors in an image editor, or raise --max-colors (up to {})",
-            order.len(),
-            alphabet::len()
+        return Err((
+            Code::ImportTooManyColors,
+            format!(
+                "the image has {} colors, more than --max-colors {max_colors}; the importer does \
+                 not quantize: reduce the colors in an image editor, or raise --max-colors (up to {})",
+                order.len(),
+                alphabet::len()
+            ),
         ));
     }
     let entries: Vec<(char, Rgba)> = order
@@ -242,7 +249,12 @@ mod tests {
             .map(|i| rgba((i % 256) as u8, (i / 256) as u8, 7, 255))
             .collect();
         let image = Image::new(16, 18, pixels);
-        assert!(new_palette(&image, 256).unwrap_err().contains("288 colors"));
+        assert!(
+            new_palette(&image, 256)
+                .unwrap_err()
+                .1
+                .contains("288 colors")
+        );
         let (entries, _) = new_palette(&image, 300).unwrap();
         assert_eq!(entries[0].0, 'a');
         assert_eq!(entries[91].0, '`');
@@ -256,7 +268,8 @@ mod tests {
         let pixels: Vec<Rgba> = (0..300u32)
             .map(|i| rgba(i as u8, (i >> 8) as u8, 0, 255))
             .collect();
-        let err = new_palette(&Image::new(300, 1, pixels), 256).unwrap_err();
+        let (code, err) = new_palette(&Image::new(300, 1, pixels), 256).unwrap_err();
+        assert_eq!(code, Code::ImportTooManyColors);
         assert!(
             err.contains("300 colors, more than --max-colors 256"),
             "{err}"
@@ -278,7 +291,8 @@ mod tests {
 
     #[test]
     fn fully_transparent_image_is_rejected() {
-        let err = new_palette(&Image::transparent(2, 2), 256).unwrap_err();
+        let (code, err) = new_palette(&Image::transparent(2, 2), 256).unwrap_err();
+        assert_eq!(code, Code::ImportUnsupportedImage);
         assert!(err.contains("no visible pixel"), "{err}");
     }
 

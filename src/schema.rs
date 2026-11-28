@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use jsonschema::Validator;
 use serde_json::Value;
 
-use crate::error::Diagnostic;
+use crate::error::{Code, Diagnostic};
 
 /// The worksheet JSON Schema (draft 2020-12), embedded at build time.
 pub const WORKSHEET_SCHEMA: &str = include_str!("../schema/worksheet.schema.json");
@@ -26,6 +26,15 @@ fn validator() -> &'static Validator {
 pub fn validate(instance: &Value) -> Vec<Diagnostic> {
     validator()
         .iter_errors(instance)
-        .map(|error| Diagnostic::at(error.instance_path().to_string(), error.to_string()))
+        .map(|error| {
+            let mut data = serde_json::Map::new();
+            data.insert("keyword".into(), error.kind().keyword().into());
+            Diagnostic::at(
+                Code::SchemaViolation,
+                error.instance_path().to_string(),
+                error.to_string(),
+            )
+            .with_data(data)
+        })
         .collect()
 }

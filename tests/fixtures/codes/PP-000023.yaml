@@ -1,0 +1,20 @@
+# Render with --max-image-size 8: two 1x1 frames fit, the third does not.
+palettes:
+  - id: p
+    colors:
+      - { char: a, rgba: [0, 0, 0] }
+      - { char: b, rgba: [255, 255, 255] }
+sprites:
+  - { id: a, _palette: p, lines: ["a"] }
+  - { id: b, _palette: p, lines: ["b"] }
+  - { id: c, _palette: p, lines: ["."] }
+flipbooks:
+  - id: f
+    width: 1
+    height: 1
+    fps: 1
+    frames:
+      - { _sprite: a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: b, coordinates: [0, 0], duration: 1 }
+      - { _sprite: c, coordinates: [0, 0], duration: 1 }
+exports: [/flipbooks/f]
