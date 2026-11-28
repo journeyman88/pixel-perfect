@@ -23,12 +23,16 @@
 - [ ] 2.8 Pre-scan arguments for `--log-format json` and report clap parse errors as `run/start` + `cli/usage` + `run/end`; keep `--help`/`--version` as text
 - [ ] 2.9 Tests (`tests/cli.rs`): one test per scenario of the `json-logging` spec (option position, diagnostic with pointer, syntax position, root pointer, file only, no file, phases and counts, render success, import success/dry-run/rejection, usage errors)
 - [ ] 2.10 Test (`tests/watch.rs`): `render/completed` and `render/failed` with `index`, `watch/missing`, and `run/end` after a first interrupt
+- [ ] 2.11 Write each JSON line with one locked `writeln!` and flush it immediately; write paths with `to_string_lossy`
+- [ ] 2.12 Tests (`tests/cli.rs`): json messages equal the human ones one to one and in order on a fixture with several diagnostics; a worksheet path with a non-UTF-8 byte gives valid JSON with U+FFFD (Unix only)
+- [ ] 2.13 In json mode, install a panic hook that writes `PP-FFFFFF` (payload, `location`) instead of the default text, and wrap the command in `catch_unwind` so that `main` writes `run/end` with exit code 101
+- [ ] 2.14 Tests: a unit test of the panic line format (string and non-string payload, with and without location); a CLI test that triggers a panic through a test-only hook (debug builds only, e.g. an environment variable read only under `cfg(debug_assertions)`) and checks the `PP-FFFFFF` line, `run/end` and exit code 101
 
 ## 3. Schema and coverage
 
 - [x] 3.1 Finalize `schema/logging.schema.json`: require `$schema` on `phase: start` (the content of `extendedData` is defined per code by the spec, not by the schema)
 - [ ] 3.2 Test helper in `tests/common/` that runs a command in json mode, validates every line against the schema and checks the framing (start first, end last, no `phase` elsewhere, `$schema` only on start); use it in all json tests
-- [ ] 3.3 Test: the union of codes produced by the fixture runs equals `Code::ALL` minus `PP-00000B`, `PP-000029`, `PP-00002B`, `PP-00002C`, and each line's `level` matches `Code::level`
+- [ ] 3.3 Test: the union of codes produced by the fixture runs equals `Code::ALL` minus `PP-00000B`, `PP-000029`, `PP-00002B`, `PP-00002C`, `PP-FFFFFF`, and each line's `level` matches `Code::level`
 
 ## 4. Documentation
 

@@ -16,6 +16,30 @@ text on standard error. Each line SHALL validate against
 `human` mode, except where this specification says otherwise. Exit codes
 SHALL be the same in both formats.
 
+Every message that `human` mode prints SHALL become exactly one JSON message,
+in the same order; `json` mode adds the messages that have no `human`
+counterpart (`run/start`, `run/end`, `render/completed` from `render`) and
+never merges, splits or reorders the others. Each line SHALL be written and
+flushed as soon as its message is produced, so that a reader of the stream,
+such as an agent following `watch`, receives it without waiting for later
+messages.
+
+All text in the JSON lines SHALL be UTF-8. A path that is not valid UTF-8
+SHALL be written with each invalid sequence replaced by U+FFFD, as `human`
+mode displays it.
+
+#### Scenario: Same messages as human
+- **WHEN** `pixel-perfect validate bad.json` runs in both formats and `human` mode prints 3 diagnostics
+- **THEN** `json` mode writes `run/start`, 3 messages whose `message` fields equal the 3 `human` messages in the same order, and `run/end`
+
+#### Scenario: Streaming
+- **WHEN** `watch` renders after an edit
+- **THEN** its `render/completed` line can be read from the pipe before the next edit, while `watch` keeps running
+
+#### Scenario: Non-UTF-8 path
+- **WHEN** `validate` runs on a file whose name contains the byte `0xFF`
+- **THEN** `position.file` contains U+FFFD in place of that byte and the line is valid JSON
+
 #### Scenario: Default format unchanged
 - **WHEN** `pixel-perfect validate bad.json` runs with and without `--log-format human`
 - **THEN** both runs write identical bytes to standard error and exit with the same code
@@ -44,10 +68,6 @@ follows:
 - `domain`: the group the kind belongs to (`sprite`, `render`, `import`, …).
 - `title`: a short name of the kind, unique within its `domain`, such as
   `row-width` in `sprite`. The CLI SHALL always write it.
-
-`domain` and `title` are descriptive. They are not expected to change, but
-they carry no stability guarantee: a later version MAY rename a domain or a
-title, or move a code to another domain. Only `code` is fixed.
 - `message`: the same text that `human` mode prints for the same message,
   without the file and location prefix. Messages that have no `human`
   counterpart (`run/start`, `render/completed` from `render`, `run/end`)
@@ -61,6 +81,10 @@ title, or move a code to another domain. Only `code` is fixed.
 - `extendedData`, present when a code defines it: the structured data of the
   message, listed with each code. Fractions of a second SHALL be objects
   `{ "num": n, "den": d }` in lowest terms, as in the manifest.
+
+`domain` and `title` are descriptive. They are not expected to change, but
+they carry no stability guarantee: a later version MAY rename a domain or a
+title, or move a code to another domain. Only `code` is fixed.
 
 In this specification a kind is also named `domain/title`, for example
 `sprite/row-width`. That shorthand is valid for the version this
@@ -107,7 +131,8 @@ command line cannot be parsed far enough to know it.
 The `end` message SHALL have `code` `PP-000002` (`run/end`), `level` `info`
 when the exit code is 0 and `error` otherwise, and `extendedData`
 `{ "exitCode": n, "errors": n, "warnings": n }`, the counts of the messages
-of level `error` and `warn` written before it.
+of level `error` and `warn` written before it, not counting `render/failed`
+(`PP-000021`), which summarizes errors already counted.
 
 #### Scenario: Valid worksheets
 - **WHEN** `pixel-perfect validate a.json b.yaml --log-format json` runs and both are valid
@@ -132,8 +157,10 @@ hexadecimal digits, and carries no meaning: codes are assigned in sequence,
 in the order kinds are added. Once released, a code SHALL NOT be renamed,
 given another meaning, or reused, even after the kind is retired; a retired
 code stays in the table, marked as retired. New codes MAY be added in any
-version, after the highest code assigned. Each code has a fixed `level`,
-except `PP-000002`, whose level follows the exit code.
+version, after the highest code assigned in the sequence. `PP-FFFFFF` is
+reserved for panics (see "Panics") and is outside the sequence: it is never
+assigned to another kind and does not count as the highest code. Each code
+has a fixed `level`, except `PP-000002`, whose level follows the exit code.
 
 The codes SHALL be:
 
@@ -195,6 +222,7 @@ The codes SHALL be:
 | `PP-000036` | `import` | `color-not-in-palette` | error | With `--palette`, a color of the PNG missing from it. |
 | `PP-000037` | `import` | `unsupported-layout` | error | A worksheet layout the importer will not edit. |
 | `PP-000038` | `import` | `verification-failed` | error | A check before writing failed. |
+| `PP-FFFFFF` | `internal` | `panic` | error | The engine panicked: a bug, not a problem of the input (see "Panics"). |
 
 Every message the CLI writes SHALL have exactly one code from this table, or
 a code added to it by a later change, with the `domain`, `title` and level
@@ -218,7 +246,32 @@ the table gives.
 
 #### Scenario: Every code covered
 - **WHEN** the test suite runs
-- **THEN** every code of the table except `PP-00000B`, `PP-000029`, `PP-00002B` and `PP-00002C` is produced by at least one test
+- **THEN** every code of the table except `PP-00000B`, `PP-000029`, `PP-00002B`, `PP-00002C` and `PP-FFFFFF` is produced by at least one test
+
+### Requirement: Panics
+With `--log-format json`, a panic SHALL be reported as one message with
+`code` `PP-FFFFFF` (`internal/panic`), level `error`, written instead of
+Rust's default panic text, on whatever thread it happens. Its `message`
+SHALL be the panic payload when it is a string, and `"panic"` otherwise; its
+`extendedData` SHALL have `location`, the source file, line and column of the
+panic as `"src/file.rs:12:5"`, when Rust provides it. It SHALL have no
+`position`: the panic is about the engine, not about an input file.
+
+When the panic unwinds to the command, the CLI SHALL then write `run/end`
+with `exitCode` 101, the exit code Rust uses for a panic, and exit with it. A
+panic that does not reach the command, such as one on the file watcher's
+thread, SHALL still be reported, and the command continues as it would
+without the log format.
+
+With `human`, panics SHALL print as they do today.
+
+#### Scenario: Panic during a render
+- **WHEN** the engine panics with `"index out of bounds"` while rendering, in `json` mode
+- **THEN** standard error has a `PP-FFFFFF` message with that `message` and a `location`, followed by `run/end` with `exitCode` 101, no other text, and the process exits with 101
+
+#### Scenario: Panic in human mode
+- **WHEN** the same panic happens without `--log-format json`
+- **THEN** standard error shows Rust's usual panic message
 
 ### Requirement: Render messages
 Each render attempt SHALL write one `render/completed` (`PP-000020`) or
