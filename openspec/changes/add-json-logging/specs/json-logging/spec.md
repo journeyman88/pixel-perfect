@@ -120,9 +120,10 @@ specification describes; tools and tests SHALL match on `code`.
 - **THEN** the message with `code` `PP-00002A` (`cli/usage`) has no `position`
 
 ### Requirement: Phases
-Every message SHALL have `phase` `start`, `process` or `end`; a message
-without `phase` SHALL be read as `process`, and the CLI SHALL omit `phase` on
-`process` messages.
+Every message SHALL belong to one phase: `start`, `process` or `end`. The
+CLI SHALL write `phase` on `start` and `end` messages and SHALL omit it on
+`process` messages; a consumer SHALL read a message without `phase` as
+`process`.
 
 A command SHALL write exactly one `start` message, as its first line, and,
 when it ends by returning an exit code, exactly one `end` message, as its

@@ -110,13 +110,41 @@ instead of calling `eprintln!`. Methods: `start(command)`,
   level for `run/end`; `render/failed` is skipped in the count because it
   summarizes errors already counted.
 
-Writes go through a locked `stderr` and `writeln!`, one call per line, so
-lines are never interleaved. Watcher-thread errors already reach the main
-loop through the channel, so only one thread writes.
+Writes go through a locked `stderr` and `writeln!`, one call per line,
+followed by a flush, so lines are never interleaved and reach a pipe at once.
+Watcher-thread errors already reach the main loop through the channel, so in
+normal operation only one thread writes; the panic hook is the exception,
+and takes the same lock. Write errors are discarded (`let _ = writeln!(..)`)
+in both formats. `eprintln!` is not used anywhere, because it panics when
+standard error is closed, and a panic there would recurse into the hook.
+Rust already ignores `SIGPIPE`, so a broken pipe is an `EPIPE` error, not a
+signal. Paths are written with `Path::to_string_lossy`, which is also what
+`Display` does for `human` mode.
 
 `end` is called from `main` with the exit code, so every path that returns a
 code writes it. The `process::exit(130)` of a second Ctrl+C bypasses it, which
 is what the spec allows.
+
+### Panics: a hook plus `catch_unwind`
+In `json` mode `main` installs a panic hook with `std::panic::set_hook`
+that writes the `PP-FFFFFF` line (payload downcast to `&str` or `String`,
+`PanicHookInfo::location()` as `file:line:column`) instead of the default
+text. The command runs inside `std::panic::catch_unwind`; when a panic
+reaches it, `main` writes `run/end` with 101 and returns that exit code.
+Panics on rayon workers propagate to the caller of the parallel section, so
+they reach `catch_unwind` like any other; the hook runs once, on the worker,
+because rayon re-raises with `resume_unwind`, which does not call the hook.
+A panic on the notify thread does not reach `main`: the hook reports it and
+nothing else changes, as without the option.
+
+This relies on `panic = unwind`, the default. With `panic = abort` the hook
+would still write the line, but `run/end` would be missing; the spec allows
+a missing `end`, so that profile stays possible.
+
+*Alternative:* leave panics as text and document the exception. Rejected:
+one non-JSON line breaks every consumer that parses the stream strictly,
+and the panic is exactly the case where an agent most needs to know that
+the problem is not in its worksheet.
 
 ### Usage errors: pre-scan the arguments
 clap fails before the `Cli` struct, and therefore the format, exists. `main`
