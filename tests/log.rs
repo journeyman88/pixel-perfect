@@ -253,13 +253,27 @@ fn non_utf8_path_is_replaced() {
     use std::os::unix::ffi::OsStrExt;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(OsStr::from_bytes(b"bad\xff.yaml"));
-    std::fs::copy(codes("PP-000011.yaml"), &path).unwrap();
+    // Some file systems, such as APFS on macOS, only accept UTF-8 names
+    // (EILSEQ): there such a path cannot occur, and there is nothing to test.
+    if let Err(e) = std::fs::copy(codes("PP-000011.yaml"), &path) {
+        if e.raw_os_error() == Some(libc_eilseq()) {
+            eprintln!("skipped: the file system rejects non-UTF-8 names ({e})");
+            return;
+        }
+        panic!("cannot create {path:?}: {e}");
+    }
     let (_, lines, _) = run_json([OsStr::new("validate"), path.as_os_str()]);
     let file = find(&lines, "PP-000011")["position"]["file"]
         .as_str()
         .unwrap()
         .to_owned();
     assert!(file.ends_with("bad\u{FFFD}.yaml"), "{file}");
+}
+
+/// `EILSEQ`, "Illegal byte sequence", without a dependency on `libc`.
+#[cfg(unix)]
+fn libc_eilseq() -> i32 {
+    if cfg!(target_os = "linux") { 84 } else { 92 }
 }
 
 // Phases
