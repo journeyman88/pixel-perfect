@@ -24,6 +24,11 @@ flushed as soon as its message is produced, so that a reader of the stream,
 such as an agent following `watch`, receives it without waiting for later
 messages.
 
+In both formats, a failure to write a message to standard error (for example
+a closed descriptor or a broken pipe because the reader has exited) SHALL be
+ignored: it SHALL NOT panic, stop the command or change its exit code, and
+the command SHALL go on writing its output files.
+
 All text in the JSON lines SHALL be UTF-8. A path that is not valid UTF-8
 SHALL be written with each invalid sequence replaced by U+FFFD, as `human`
 mode displays it.
@@ -35,6 +40,10 @@ mode displays it.
 #### Scenario: Streaming
 - **WHEN** `watch` renders after an edit
 - **THEN** its `render/completed` line can be read from the pipe before the next edit, while `watch` keeps running
+
+#### Scenario: Reader gone
+- **WHEN** `pixel-perfect render hero.json -o out --log-format json 2>&1 | head -c 0` runs, so that writes to standard error fail
+- **THEN** the render writes the same files as with a working standard error and exits with code 0
 
 #### Scenario: Non-UTF-8 path
 - **WHEN** `validate` runs on a file whose name contains the byte `0xFF`
@@ -339,6 +348,10 @@ nothing on standard error.
 #### Scenario: Invalid option value
 - **WHEN** `pixel-perfect render hero.json --scale 0 --log-format json` runs
 - **THEN** standard error has a `cli/usage` message, and the exit code is 2
+
+#### Scenario: Unknown log format
+- **WHEN** `pixel-perfect validate hero.json --log-format xml` runs
+- **THEN** the parser's error is printed as text, as in `human` mode, naming the accepted values `human` and `json`, and the exit code is 2
 
 ### Requirement: Schema compatibility
 `schema/logging.schema.json` SHALL describe one message line: the envelope

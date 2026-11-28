@@ -23,8 +23,8 @@
 - [ ] 2.8 Pre-scan arguments for `--log-format json` and report clap parse errors as `run/start` + `cli/usage` + `run/end`; keep `--help`/`--version` as text
 - [ ] 2.9 Tests (`tests/cli.rs`): one test per scenario of the `json-logging` spec (option position, diagnostic with pointer, syntax position, root pointer, file only, no file, phases and counts, render success, import success/dry-run/rejection, usage errors)
 - [ ] 2.10 Test (`tests/watch.rs`): `render/completed` and `render/failed` with `index`, `watch/missing`, and `run/end` after a first interrupt
-- [ ] 2.11 Write each JSON line with one locked `writeln!` and flush it immediately; write paths with `to_string_lossy`
-- [ ] 2.12 Tests (`tests/cli.rs`): json messages equal the human ones one to one and in order on a fixture with several diagnostics; a worksheet path with a non-UTF-8 byte gives valid JSON with U+FFFD (Unix only)
+- [ ] 2.11 Write each JSON line with one locked `writeln!` and flush it immediately; write paths with `to_string_lossy`; in both formats, ignore write errors on standard error (no `eprintln!`, which panics on failure)
+- [ ] 2.12 Tests (`tests/cli.rs`): json messages equal the human ones one to one and in order on a fixture with several diagnostics; a worksheet path with a non-UTF-8 byte gives valid JSON with U+FFFD (Unix only); with standard error closed, `render` writes its files and exits 0 in both formats; `--log-format xml` gives clap's text error and exit code 2
 - [ ] 2.13 In json mode, install a panic hook that writes `PP-FFFFFF` (payload, `location`) instead of the default text, and wrap the command in `catch_unwind` so that `main` writes `run/end` with exit code 101
 - [ ] 2.14 Tests: a unit test of the panic line format (string and non-string payload, with and without location); a CLI test that triggers a panic through a test-only hook (debug builds only, e.g. an environment variable read only under `cfg(debug_assertions)`) and checks the `PP-FFFFFF` line, `run/end` and exit code 101
 
