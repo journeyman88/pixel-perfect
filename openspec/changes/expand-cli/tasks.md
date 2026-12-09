@@ -1,0 +1,56 @@
+## 1. Codes and schemas
+
+- [ ] 1.1 Add `PP-00003A` (`clean/removed`, info), `PP-00003B` (`clean/no-manifest`, info), `PP-00003C` (`clean/invalid-manifest`, warn), `PP-00003D` (`clean/remove-failed`, warn) and `PP-00003E` (`export/unknown-id`, error) to `Code` in `src/lib/error.rs`, and their rows to the table in `docs/automation.md`
+- [ ] 1.2 Test (`tests/codes.rs`): the table check passes with the new rows; register fixtures or test hooks so every new code is produced by at least one test
+- [ ] 1.3 Add `MANIFEST_SCHEMA` and `LOGGING_SCHEMA` to `src/lib/schema.rs` with `include_str!`
+- [ ] 1.4 Test: each constant is byte-identical to its file under `schema/` and parses as JSON
+
+## 2. `schema` subcommand
+
+- [ ] 2.1 Add `Schema { name: SchemaName }` to `Command` in `src/cli/args.rs` (`ValueEnum`: `worksheet`, `manifest`, `logging`; default `worksheet`), to `Command::name` and to `COMMANDS`; print the constant with `print!`
+- [ ] 2.2 Tests (`tests/cli.rs`): the default and each name print the file byte for byte from a temporary working directory, with exit code 0; `schema palette` is a usage error with exit code 2 and empty standard output; with `--log-format json` standard error has only `run/start` and `run/end`; the output equals the `references/worksheet.schema.json` written by `skill --install`
+
+## 3. `--id` selection
+
+- [ ] 3.1 Add repeatable `--id <POINTER>` to `RenderArgs`, with a value parser for `^/(sprites|flipbooks|panels|timelines|scenes|sequences)/.+$`; add `ids: Option<Vec<String>>` to `RenderOptions` (deduplicated, first-seen order)
+- [ ] 3.2 In `plan`, use `ids` instead of `exports` when set; report each pointer that names no resource as `PP-00003E` with `extendedData.id`, and fail before writing
+- [ ] 3.3 Tests (`tests/export.rs`, fixtures under `tests/fixtures/`): only the selected files are written and the manifest lists only them; `--id` overrides `exports`; files of other resources keep content and mtime; a repeated pointer counts once; an id containing `/` with `--safe-build`; the output for `--id` equals the output for the same pointers listed in `exports`
+- [ ] 3.4 Tests (`tests/cli.rs`): an unknown pointer exits 1 with `PP-00003E` and writes nothing; `--id sprites/hero` and `--id /palettes/main` are usage errors with exit code 2
+
+## 4. `--clean`
+
+- [ ] 4.1 Add `--clean` to `RenderArgs` with `conflicts_with = "ids"`, and `clean: bool` to `RenderOptions`
+- [ ] 4.2 Read the previous manifest in `render_report` before writing: a missing file is a `no-manifest` notice; a read error, invalid JSON, a schema violation (`MANIFEST_SCHEMA`) or a path failing the lexical checks is a `PP-00003C` warning (with the JSON pointer of the node when there is one) that disables cleanup for this render
+- [ ] 4.3 After `write_counted`, compute the previous paths missing from the new manifest (case-insensitive), skip missing files and directories, refuse paths with a symlinked parent directory below the output path, delete with `remove_file`, then prune empty parent directories up to and excluding the output path
+- [ ] 4.4 Extend `RenderReport` with `removed` and `remove_failures`, in reporting order (files sorted by path, then directories deepest first)
+- [ ] 4.5 Tests (`tests/export.rs`): rename; PNG to WebP; single frames to animation, with the directory pruned; safe build toggled; unrelated files and a directory holding unlisted files kept; nothing to clean on a second render; no previous manifest; `manifest.json` never deleted
+- [ ] 4.6 Tests (`tests/export.rs`): `../secret.png`, an absolute path, a schema-invalid manifest and non-JSON content and an unreadable manifest each give a `PP-00003C` warning with the right pointer, the render writes as without `--clean`, nothing is deleted (not even valid paths of the same manifest) and the exit code is 0; the next `--clean` render cleans from the new manifest; an invalid previous manifest is ignored silently without `--clean`; a failed render deletes nothing
+- [ ] 4.7 Tests (`tests/export.rs`, Unix only): a rename by case only does not delete the new file; a symlinked `sprites/` directory gives `PP-00003D` and deletes nothing through the link; a read-only directory gives `PP-00003D`, the other deletions happen, and the exit code is 0
+- [ ] 4.8 Test (`tests/cli.rs`): `--clean --id /sprites/hero` is a usage error with exit code 2 that writes and deletes nothing
+
+## 5. CLI reporting
+
+- [ ] 5.1 Print `clean/removed`, `clean/no-manifest` and `clean/remove-failed` in human and JSON modes; add `removed` to `render/completed` only with `--clean`; count `remove-failed` in the `warnings` of `run/end`
+- [ ] 5.2 Add `, N removed` to the `watch` summary line when `--clean` is set
+- [ ] 5.3 Tests (`tests/log.rs`, `tests/cli.rs`): JSON lines validate against the logging schema; `clean/removed` comes before `render/completed`, which has `removed`; the human lines match the formats of the design; `run/end` counts the warning and exits 0
+- [ ] 5.4 Tests (`tests/watch.rs`): a rename with `--clean` deletes the old file on the next render; a failed render deletes nothing and the render after the fix does; with `--id`, deleting the selected sprite fails the render and `watch` keeps running; the summary line reports the removed count
+
+## 6. `prune` command
+
+- [ ] 6.1 Add `PP-00003F` (`prune/no-manifest`, error), `PP-000040` (`prune/invalid-manifest`, error), `PP-000041` (`prune/declined`, info), `PP-000042` (`prune/completed`, info) and `PP-000043` (`prune/confirmation-required`, error) to `Code` and to `docs/automation.md`
+- [ ] 6.2 Move the manifest reader, the safe deletion and the empty-directory pruning of `--clean` into `src/lib/prune.rs`, used by both `render_report` and `prune`; the `--clean` tests keep passing
+- [ ] 6.3 Implement the scan: recursive, sorted, not following symbolic links, `.png`/`.webp` case-insensitive, keep-list compared case-insensitively; plan deletions and the directories left empty
+- [ ] 6.4 Add `Prune { dir, force }` to `Command`, `Command::name` and `COMMANDS`; report `clean/removed`, `clean/remove-failed`, and the final line or `prune/completed`
+- [ ] 6.5 Confirmation: a `Confirm` trait with a stdin/stderr implementation; prompt only when stdin and stderr are terminals and the log format is `human`; list sorted paths, ask `[y/N]`, accept `y`/`yes` case-insensitively; decline gives `prune/declined` and exit 0; no terminal or JSON without `--force` gives `prune/confirmation-required` and exit 2; no prompt when there is nothing to delete or when the manifest check fails
+- [ ] 6.6 Tests (`tests/prune.rs`, fixtures under `tests/fixtures/prune/`): stale images at any depth deleted, frames listed in `frames` kept, other extensions and `manifest.json` kept, uppercase `.PNG` deleted, case-insensitive match kept, nothing to prune, empty directories removed up to but excluding `<dir>`, partial manifest deletes the other resources' images
+- [ ] 6.7 Tests (`tests/prune.rs`, Unix only): a symlinked directory is not followed and the link is kept; a symlink named `*.png` is deleted as a link and its target kept; a read-only directory gives `clean/remove-failed`, the other deletions happen, and the exit code is 0
+- [ ] 6.8 Tests (`tests/prune.rs`): the prompt logic with scripted answers (`y`, ` YES `, `n`, empty line, end of input) and the exact listing and question text
+- [ ] 6.9 Tests (`tests/cli.rs`): without `--force` and with stdin not a terminal, `PP-000043` exits 2 and deletes nothing; with `--log-format json` the same; with nothing to delete no error and exit 0; `--force` deletes without a prompt; no manifest exits 1 with `PP-00003F`; invalid manifest exits 1 with `PP-000040` and a pointer; missing directory exits 2 with `PP-000026`; JSON mode ends with `prune/completed` with `removed` and `failed`, then `run/end`
+
+## 7. Documentation and skill
+
+- [ ] 7.1 `docs/usage.md`: the `schema` command; the `prune` command, with a warning that it deletes every image the manifest does not list, partial manifests included, the confirmation and `--force` (required in scripts and JSON mode); `--id` and `--clean` in the render options table; a cleanup section covering what is deleted, the safeguards and the `--id` limitation; `watch` inherits both options
+- [ ] 7.2 `docs/automation.md`: `clean/*`, `prune/*` and `export/unknown-id` messages, `removed` in `render/completed`, first `warn`-level message
+- [ ] 7.3 README: `schema` and `prune` in the command list
+- [ ] 7.4 `skills/pixel-perfect/SKILL.md`: `schema` and `prune --force` in the commands section (agents cannot answer the prompt), `--id` and `--clean` among the key options; `references/diagnostics.md`: an entry for `PP-00003E`
+- [ ] 7.5 Test (`tests/skill.rs`): the existing consistency checks pass, so the new command lines parse and the new codes are explained
