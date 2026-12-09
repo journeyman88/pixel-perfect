@@ -57,8 +57,12 @@ The checks of "Skill stays true to the CLI" run in `tests/skill.rs`:
   ```` ``` ````); no Markdown dependency is needed for this subset;
 - `sh` lines are split with a simple shell-word splitter (quotes and
   backslash line continuations, which is all the skill uses) and passed to
-  `Cli::try_parse_from`. This needs `Cli` reachable from tests: it moves from
-  `main.rs` to a `cli` module of the library, which `main.rs` uses;
+  `Cli::try_parse_from`. This needs `Cli` reachable from tests without
+  making it library API: `Cli` and its argument types move from `main.rs` to
+  their own source file of the binary, which `main.rs` declares with `mod`
+  and `tests/skill.rs` includes with `#[path = ...] mod`. The file refers to
+  the library only as `pixel_perfect::…` (never `crate::…`), so it compiles in
+  both crates;
 - worksheet blocks are loaded with `pixel_perfect::load_str` in their format;
 - codes (`PP-` and six hex digits) are checked against `Code::ALL`, and a
   `domain/title` written next to a code against that code's current
@@ -66,6 +70,13 @@ The checks of "Skill stays true to the CLI" run in `tests/skill.rs`:
 
 *Alternative:* doctest-style extraction into generated files. Rejected:
 harder to point a failure at the Markdown line.
+
+*Alternative:* move `Cli` into the library. Rejected: it would put clap
+types in the public API of `pixel_perfect`, which should expose the model and
+the engine only. Unit tests inside `main.rs` were also rejected: they would
+split the skill checks between the binary and `tests/skill.rs`. Running the
+binary with each command line was rejected too: it executes the commands,
+and telling a usage error from a content error by exit code is fragile.
 
 ### Writing files
 Install reuses the engine's rule that an unchanged file is not rewritten,
@@ -96,8 +107,11 @@ section on reading `pointer`.
 - [Skill and README say the same things twice] → The skill is written for an
   agent (imperative, rules first, no motivation); the README for people.
   Accept the overlap; the tests guard the parts that can go wrong.
-- [`Cli` moves into the library] → Small refactor, no behavior change; the
-  existing CLI tests cover it.
+- [`Cli` moves into its own file of the binary] → Small refactor, no
+  behavior change; the existing CLI tests cover it. The file is compiled
+  twice (binary and test) and the test needs `#[allow(dead_code)]` on the
+  module. If the CLI sources later move to a directory of their own, only
+  the `#[path]` in `tests/skill.rs` changes.
 - [The `description` decides whether harnesses load the skill at all] →
   Write it around user intents ("pixel art", "sprite", "sprite sheet",
   "worksheet", "render PNG/APNG") and revisit after trying it with an agent.

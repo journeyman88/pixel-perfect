@@ -2,6 +2,7 @@
 // Copyright 2026 The pixel-perfect Authors
 
 use std::ffi::OsString;
+use std::io::Write as _;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -10,165 +11,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::Parser;
 use notify::{RecursiveMode, Watcher};
-use pixel_perfect::export::{self, OutputFormat, RenderError, RenderOptions, RenderReport};
+use pixel_perfect::export::{self, RenderError, RenderOptions, RenderReport};
 use pixel_perfect::import::{self, ImportError, ImportOptions};
 use pixel_perfect::log::{LogFormat, Sink};
-use pixel_perfect::{Code, LoadError, ResolvedWorksheet, watch};
+use pixel_perfect::{Code, LoadError, ResolvedWorksheet, skill, watch};
 
-/// Renders lossless pixel art from declarative worksheets.
-#[derive(Parser)]
-#[command(version, about)]
-struct Cli {
-    /// Format of the messages on standard error: text, or one JSON object
-    /// per line (see schema/logging.schema.json).
-    #[arg(long, global = true, value_enum, default_value_t = Log::Human)]
-    log_format: Log,
-    #[command(subcommand)]
-    command: Command,
-}
+mod cli;
 
-#[derive(Clone, Copy, ValueEnum)]
-enum Log {
-    Human,
-    Json,
-}
-
-#[derive(Subcommand)]
-enum Command {
-    /// Validate worksheets (.json, .yaml, .yml, .toml) without rendering.
-    Validate {
-        /// Worksheet files to validate.
-        #[arg(required = true)]
-        files: Vec<PathBuf>,
-    },
-    /// Render the exported resources of a worksheet to image files.
-    Render {
-        #[command(flatten)]
-        args: RenderArgs,
-    },
-    /// Render a worksheet, then render it again every time it is saved.
-    ///
-    /// Takes the same options as `render`. An invalid worksheet prints its
-    /// diagnostics and keeps the last good output; Ctrl+C stops watching.
-    Watch {
-        #[command(flatten)]
-        args: RenderArgs,
-    },
-    /// Add a PNG to a worksheet as a new palette and sprite, losslessly.
-    ///
-    /// Only the new entries are inserted: comments and formatting are kept.
-    /// The result is validated and rendered before the file is replaced.
-    Import {
-        /// Worksheet to add to (.json, .yaml, .yml, .toml); edited in place.
-        worksheet: PathBuf,
-        /// PNG image to import.
-        png: PathBuf,
-        /// Id of the new sprite (and of the new palette, unless --palette-id).
-        #[arg(long)]
-        id: String,
-        /// Reuse this palette of the worksheet instead of creating one.
-        #[arg(long, value_name = "ID", conflicts_with = "palette_id")]
-        palette: Option<String>,
-        /// Id of the new palette (default: the sprite id).
-        #[arg(long, value_name = "ID")]
-        palette_id: Option<String>,
-        /// The PNG is an N x enlargement: each N x N block becomes one pixel.
-        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=64))]
-        scale: u32,
-        /// Description of the new sprite.
-        #[arg(long)]
-        description: Option<String>,
-        /// Also add the sprite to the worksheet's `exports` list, if it has one.
-        #[arg(long)]
-        export: bool,
-        /// Most distinct colors to accept; the importer never quantizes.
-        #[arg(long, value_name = "N", default_value_t = import::DEFAULT_MAX_COLORS)]
-        max_colors: usize,
-        /// Print the resulting worksheet instead of writing it.
-        #[arg(long)]
-        dry_run: bool,
-    },
-}
-
-impl Command {
-    fn name(&self) -> &'static str {
-        match self {
-            Command::Validate { .. } => "validate",
-            Command::Render { .. } => "render",
-            Command::Watch { .. } => "watch",
-            Command::Import { .. } => "import",
-        }
-    }
-}
-
-/// The subcommand names, for `run/start` when the command line does not parse.
-const COMMANDS: &[&str] = &["validate", "render", "watch", "import"];
-
-/// The worksheet and render options, shared by `render` and `watch` so that
-/// the two commands always accept the same options.
-#[derive(Args)]
-struct RenderArgs {
-    /// Worksheet file (.json, .yaml, .yml, .toml).
-    worksheet: PathBuf,
-    /// Root output directory; files go to <collection>/<name>.<format>.
-    #[arg(short = 'o', long, default_value = ".")]
-    output_path: PathBuf,
-    /// Output image format.
-    #[arg(long, value_enum, default_value_t = Format::Png)]
-    format: Format,
-    /// Integer upscale factor (each pixel becomes an N x N block).
-    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=64))]
-    scale: u32,
-    /// Name files by the BLAKE2b-64 hash of their id (any id works).
-    #[arg(long)]
-    safe_build: bool,
-    /// Write animations as one still image per frame, under <collection>/<name>/.
-    #[arg(long)]
-    single_frames: bool,
-    /// Largest image the engine may build, as RGBA8 bytes: a number with an
-    /// optional KiB/MiB/GiB/TiB suffix, or "none". A guard against
-    /// mistakes, not a memory budget.
-    #[arg(long, value_name = "SIZE", default_value = "1GiB", value_parser = parse_max_image_size)]
-    max_image_size: MaxImageSize,
-    /// Worker threads for rendering and encoding (default: the number of
-    /// physical CPU cores, or RAYON_NUM_THREADS if set). Output does not
-    /// depend on it.
-    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(1..))]
-    threads: Option<u16>,
-}
-
-impl RenderArgs {
-    fn options(&self) -> RenderOptions {
-        RenderOptions {
-            output_path: self.output_path.clone(),
-            format: match self.format {
-                Format::Png => OutputFormat::Png,
-                Format::Webp => OutputFormat::Webp,
-            },
-            scale: self.scale,
-            safe_build: self.safe_build,
-            single_frames: self.single_frames,
-            max_image_size: self.max_image_size.0,
-        }
-    }
-}
-
-/// Parsed `--max-image-size`: `None` means no limit. A newtype, because clap
-/// would treat a bare `Option` as an optional argument.
-#[derive(Clone, Copy)]
-struct MaxImageSize(Option<u64>);
-
-fn parse_max_image_size(text: &str) -> Result<MaxImageSize, String> {
-    export::parse_size(text).map(MaxImageSize)
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum Format {
-    Png,
-    Webp,
-}
+use cli::{COMMANDS, Cli, Command, Log};
 
 /// Success.
 const OK: u8 = 0;
@@ -260,6 +112,7 @@ fn run(command: Command, sink: &'static Sink) -> u8 {
             },
             sink,
         ),
+        Command::Skill { install } => skill(install.as_deref(), sink),
     }
 }
 
@@ -581,6 +434,32 @@ fn import(options: &ImportOptions, sink: &Sink) -> u8 {
         }
         Err(ImportError::Usage(problem)) => {
             sink.problem(&problem);
+            USAGE
+        }
+    }
+}
+
+/// Prints `SKILL.md`, or installs the skill into `install`.
+fn skill(install: Option<&Path>, sink: &Sink) -> u8 {
+    let Some(dir) = install else {
+        // A reader that went away is not an error, as for standard error.
+        let mut out = std::io::stdout().lock();
+        let _ = out.write_all(skill::skill_md().as_bytes());
+        let _ = out.flush();
+        return OK;
+    };
+    match skill::install(dir) {
+        Ok(installed) => {
+            sink.skill_installed(&installed);
+            OK
+        }
+        Err(e) => {
+            sink.error(
+                Code::OutputWrite,
+                Some(&e.path),
+                format!("cannot write: {}", e.source),
+                e.to_string(),
+            );
             USAGE
         }
     }

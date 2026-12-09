@@ -156,6 +156,7 @@ codes! {
     ImportColorNotInPalette = ("PP-000036", "import", "color-not-in-palette", Error),
     ImportUnsupportedLayout = ("PP-000037", "import", "unsupported-layout", Error),
     ImportVerificationFailed = ("PP-000038", "import", "verification-failed", Error),
+    SkillInstalled = ("PP-000039", "skill", "installed", Info),
     InternalPanic = ("PP-FFFFFF", "internal", "panic", Error),
 }
 

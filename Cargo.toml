@@ -8,7 +8,7 @@ license = "Apache-2.0"
 readme = "README.md"
 keywords = ["pixel-art", "png", "apng", "sprite", "json-schema"]
 categories = ["graphics", "command-line-utilities"]
-include = ["src/**", "schema/**", "README.md", "LICENSE"]
+include = ["src/**", "schema/**", "skills/**", "README.md", "LICENSE"]
 
 [lib]
 name = "pixel_perfect"

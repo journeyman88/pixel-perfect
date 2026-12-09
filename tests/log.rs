@@ -646,6 +646,15 @@ fn every_code_is_produced() {
             .1,
         );
     }
+    // Skill.
+    record(
+        &run_json([
+            OsStr::new("skill"),
+            OsStr::new("--install"),
+            dir.path().join("skills").as_os_str(),
+        ])
+        .1,
+    );
     #[cfg(debug_assertions)]
     {
         let out = bin()

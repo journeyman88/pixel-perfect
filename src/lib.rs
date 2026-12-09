@@ -32,6 +32,7 @@ pub mod render;
 pub mod resolve;
 pub mod schema;
 pub mod semantic;
+pub mod skill;
 pub mod time;
 pub mod watch;
 pub mod webp;

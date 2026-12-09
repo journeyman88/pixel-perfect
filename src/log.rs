@@ -21,6 +21,7 @@ use serde_json::{Map, Value, json};
 use crate::error::{Code, Diagnostic, Level, LoadError, Location};
 use crate::export::{Notice, RenderError, RenderReport};
 use crate::import::{Imported, Problem};
+use crate::skill::Installed;
 
 /// The URN of the log schema, written on the `start` message.
 pub const SCHEMA: &str = "urn:pixelPerfect:logging:v1";
@@ -344,6 +345,24 @@ impl Sink {
         self.emit(
             Message::new(Code::RenderFailed, text).file(file).data(data),
             human,
+        );
+    }
+
+    /// The skill was installed into `installed.dir`.
+    pub fn skill_installed(&self, installed: &Installed) {
+        let mut data = Map::new();
+        data.insert("written".into(), installed.written.into());
+        data.insert("unchanged".into(), installed.unchanged.into());
+        let text = format!(
+            "skill installed: {} written, {} unchanged",
+            installed.written, installed.unchanged
+        );
+        let human = format!("{}: {text}", installed.dir.display());
+        self.emit(
+            Message::new(Code::SkillInstalled, text)
+                .file(&installed.dir)
+                .data(data),
+            Some(human),
         );
     }
 

@@ -20,6 +20,9 @@ reliably.
 
 ## Usage
 
+The commands are `validate`, `render`, `watch`, `import` and `skill`, each
+described below.
+
 ```sh
 cargo build --release
 
@@ -414,6 +417,7 @@ line with exit code 101.
 | `PP-000021` | `problems` reported by the render, and `index` for `watch`. It summarizes errors already counted, so `run/end` does not count it. |
 | `PP-000025` | `loop` and `duration`, as fractions `{ "num", "den" }`. |
 | `PP-00002E` | `added` (pointers), `width`, `height`, `colors`, `dryRun`. |
+| `PP-000039` | `written`, `unchanged` (files). |
 | `PP-FFFFFF` | `location` of the panic in the source, as `file:line:column`. |
 
 To stay compatible with later versions, a consumer must identify messages by
@@ -481,8 +485,34 @@ The codes:
 | `PP-000036` | `import` | `color-not-in-palette` | error | With `--palette`, a color of the PNG missing from it. |
 | `PP-000037` | `import` | `unsupported-layout` | error | A worksheet layout the importer will not edit. |
 | `PP-000038` | `import` | `verification-failed` | error | A check before writing failed. |
+| `PP-000039` | `skill` | `installed` | info | The skill was installed (see [Using pixel-perfect from an agent](#using-pixel-perfect-from-an-agent)). |
 | `PP-FFFFFF` | `internal` | `panic` | error | The engine panicked: a bug, not a problem of the input (see "Panics"). |
 
+### Using pixel-perfect from an agent
+
+```sh
+# Install the skill for coding agents into a project.
+pixel-perfect skill --install .claude/skills
+```
+
+pixel-perfect ships a skill for coding agents, in the Agent Skills format
+read by Claude Code and other harnesses. It teaches the work loop: write or
+edit a worksheet, run `validate --log-format json`, fix each error from its
+`code` and `pointer`, render, and read `manifest.json` for the files
+written. It also covers the resource model, the rules the schema cannot
+express, and the usual fix for every error code.
+
+`pixel-perfect skill` prints `SKILL.md`. `--install <dir>` writes
+`<dir>/pixel-perfect/` with `SKILL.md`, its references and the worksheet
+schema; running it again updates the files that changed and leaves other
+files alone. The skill is embedded in the binary, so it always matches the
+version that runs, which the installed `SKILL.md` records as
+`metadata.pixel-perfect-version`. Its source is
+[`skills/pixel-perfect/`](skills/pixel-perfect/); tests check that every
+command line in it parses and every example worksheet validates.
+
+Exit codes: `0` printed or installed, `2` if a file cannot be written. With
+`--log-format json`, the install is reported as `PP-000039`.
 
 ## Why
 
