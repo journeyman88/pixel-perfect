@@ -14,7 +14,7 @@ other capabilities.
 ### Requirement: Log format option
 The CLI SHALL accept a global option `--log-format <human|json>`, with default
 `human`, before or after the subcommand name, for every subcommand
-(`validate`, `render`, `watch`, `import`).
+(`validate`, `render`, `watch`, `import`, `skill`).
 
 With `human`, every message SHALL be printed exactly as the requirements of
 `worksheet-loading`, `png-export`, `sequences`, `watch-command` and
