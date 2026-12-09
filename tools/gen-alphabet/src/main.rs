@@ -3,7 +3,7 @@
 
 //! Generates the import alphabet table from the Unicode Character Database.
 //!
-//! Usage: `gen-alphabet <ucd-dir> <unicode-version> > src/import/alphabet/table.rs`
+//! Usage: `gen-alphabet <ucd-dir> <unicode-version> > src/lib/import/alphabet/table.rs`
 //!
 //! `<ucd-dir>` must contain `UnicodeData.txt`, `EastAsianWidth.txt`,
 //! `DerivedCoreProperties.txt`, `PropList.txt` and `DerivedBidiClass.txt`

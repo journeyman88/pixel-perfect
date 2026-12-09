@@ -18,7 +18,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::edit::{self, Addition, EditError, Node};
-use crate::error::{Diagnostic, LoadError};
+use crate::error::{Code, Diagnostic, LoadError};
 use crate::input::{self, Format};
 use crate::raster::Image;
 use crate::{load_str, render};
@@ -76,6 +76,58 @@ pub struct Imported {
     pub text: String,
     /// One line describing what was added.
     pub summary: String,
+    /// The pointers added, in the order of the summary.
+    pub added: Vec<String>,
+    /// The size of the new sprite in pixels.
+    pub width: u32,
+    pub height: u32,
+    /// The number of colors of the new sprite.
+    pub colors: usize,
+}
+
+/// One reason an import did not happen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    pub code: Code,
+    /// The worksheet or the PNG the problem is about, if any.
+    pub file: Option<PathBuf>,
+    /// The node of the worksheet the problem is about, if any.
+    pub pointer: Option<String>,
+    pub message: String,
+}
+
+impl Problem {
+    fn new(code: Code, message: impl Into<String>) -> Self {
+        Problem {
+            code,
+            file: None,
+            pointer: None,
+            message: message.into(),
+        }
+    }
+
+    fn in_file(mut self, file: &Path) -> Self {
+        self.file = Some(file.to_owned());
+        self
+    }
+
+    fn at(mut self, pointer: String) -> Self {
+        self.pointer = Some(pointer);
+        self
+    }
+}
+
+/// `<file>: <pointer>: <message>`, leaving out what is unknown.
+impl std::fmt::Display for Problem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(file) = &self.file {
+            write!(f, "{}: ", file.display())?;
+        }
+        if let Some(pointer) = &self.pointer {
+            write!(f, "{pointer}: ")?;
+        }
+        f.write_str(&self.message)
+    }
 }
 
 /// Why an import did not happen. The worksheet is unchanged in every case.
@@ -83,13 +135,13 @@ pub struct Imported {
 pub enum ImportError {
     /// Bad options, unreadable file, unsupported extension, write failure.
     #[error("{0}")]
-    Usage(String),
+    Usage(Problem),
     /// The original worksheet is invalid; diagnostics as `validate` reports.
     #[error("{} error(s) in worksheet", diagnostics.len())]
     InvalidWorksheet { diagnostics: Vec<Diagnostic> },
     /// The image or the worksheet cannot be imported as asked.
     #[error("{0}")]
-    Rejected(String),
+    Rejected(Problem),
 }
 
 /// The editor used to insert additions; replaceable in tests.
@@ -103,10 +155,12 @@ pub fn run(options: &ImportOptions) -> Result<Imported, ImportError> {
 /// Runs an import with `editor` inserting the additions.
 pub fn run_with(options: &ImportOptions, editor: Editor) -> Result<Imported, ImportError> {
     let ws_path = &options.worksheet;
+    let png_path = &options.png;
     let ws_name = ws_path.display().to_string();
-    let png_name = options.png.display().to_string();
-    let usage = |msg: String| ImportError::Usage(msg);
-    let rejected = |file: &str, msg: String| ImportError::Rejected(format!("{file}: {msg}"));
+    let usage = |msg: String| ImportError::Usage(Problem::new(Code::CliUsage, msg));
+    let rejected = |code: Code, file: &Path, msg: String| {
+        ImportError::Rejected(Problem::new(code, msg).in_file(file))
+    };
 
     if options.palette.is_some() && options.palette_id.is_some() {
         return Err(usage(
@@ -123,19 +177,26 @@ pub fn run_with(options: &ImportOptions, editor: Editor) -> Result<Imported, Imp
         return Err(usage("--scale must be between 1 and 64".into()));
     }
     let format = Format::from_path(ws_path).map_err(|ext| {
-        usage(format!(
-            "{ws_name}: unsupported extension {ext:?} (supported: .json, .yaml, .yml, .toml)"
-        ))
+        ImportError::Usage(
+            Problem::new(
+                Code::InputUnsupportedExtension,
+                format!("unsupported extension {ext:?} (supported: .json, .yaml, .yml, .toml)"),
+            )
+            .in_file(ws_path),
+        )
     })?;
-    let text = fs::read_to_string(ws_path)
-        .map_err(|e| usage(format!("{ws_name}: cannot read file: {e}")))?;
-    let png =
-        fs::read(&options.png).map_err(|e| usage(format!("{png_name}: cannot read file: {e}")))?;
+    let unreadable = |file: &Path, e: std::io::Error| {
+        ImportError::Usage(
+            Problem::new(Code::InputUnreadable, format!("cannot read file: {e}")).in_file(file),
+        )
+    };
+    let text = fs::read_to_string(ws_path).map_err(|e| unreadable(ws_path, e))?;
+    let png = fs::read(png_path).map_err(|e| unreadable(png_path, e))?;
 
     // The original must be valid, or the checks below would mean nothing.
     let original = load_str(&text, format).map_err(|e| match e {
         LoadError::Invalid { diagnostics } => ImportError::InvalidWorksheet { diagnostics },
-        other => usage(format!("{ws_name}: {other}")),
+        other => ImportError::Usage(Problem::new(other.code(), other.message()).in_file(ws_path)),
     })?;
     let model = &original.model;
 
@@ -145,9 +206,13 @@ pub fn run_with(options: &ImportOptions, editor: Editor) -> Result<Imported, Imp
         return Err(usage("--id must not be empty".into()));
     }
     if let Some(i) = model.sprites.iter().position(|s| s.id == id) {
-        return Err(rejected(
-            &ws_name,
-            format!("/sprites/{i}: sprite {id:?} already exists"),
+        return Err(ImportError::Rejected(
+            Problem::new(
+                Code::ImportSpriteExists,
+                format!("sprite {id:?} already exists"),
+            )
+            .in_file(ws_path)
+            .at(format!("/sprites/{i}")),
         ));
     }
     let new_palette_id = match &options.palette {
@@ -159,42 +224,52 @@ pub fn run_with(options: &ImportOptions, editor: Editor) -> Result<Imported, Imp
             return Err(usage("--palette-id must not be empty".into()));
         }
         if let Some(i) = model.palettes.iter().position(|p| &p.id == pid) {
-            return Err(rejected(
-                &ws_name,
-                format!(
-                    "/palettes/{i}: palette {pid:?} already exists; reuse it with --palette {pid} \
-                     or name the new palette with --palette-id"
-                ),
+            return Err(ImportError::Rejected(
+                Problem::new(
+                    Code::ImportPaletteExists,
+                    format!(
+                        "palette {pid:?} already exists; reuse it with --palette {pid} \
+                         or name the new palette with --palette-id"
+                    ),
+                )
+                .in_file(ws_path)
+                .at(format!("/palettes/{i}")),
             ));
         }
     }
     let export = options.export && model.exports.is_some();
     if export && id.contains('/') {
         return Err(rejected(
-            &ws_name,
+            Code::ImportUnexportableId,
+            ws_path,
             format!("sprite id {id:?} contains '/' and cannot be exported"),
         ));
     }
 
     // Image.
-    let decoded =
-        image::decode(&png, DEFAULT_MAX_DECODE_BYTES).map_err(|m| rejected(&png_name, m))?;
-    let image = image::downscale(&decoded, options.scale).map_err(|m| rejected(&png_name, m))?;
+    let decoded = image::decode(&png, DEFAULT_MAX_DECODE_BYTES)
+        .map_err(|m| rejected(Code::ImportUnsupportedImage, png_path, m))?;
+    let image = image::downscale(&decoded, options.scale)
+        .map_err(|m| rejected(Code::ImportNotEnlarged, png_path, m))?;
 
     // Entries.
     let (palette_used, palette_entries, lines) = match &options.palette {
         Some(pid) => {
             let entries = entries::resolved_entries(model, pid).ok_or_else(|| {
-                rejected(&ws_name, format!("no palette {pid:?} in the worksheet"))
+                rejected(
+                    Code::ImportPaletteNotFound,
+                    ws_path,
+                    format!("no palette {pid:?} in the worksheet"),
+                )
             })?;
             let lines = entries::reuse_palette(&image, &entries, pid)
-                .map_err(|m| rejected(&png_name, m))?;
+                .map_err(|m| rejected(Code::ImportColorNotInPalette, png_path, m))?;
             (pid.clone(), None, lines)
         }
         None => {
             let pid = new_palette_id.clone().expect("set without --palette");
             let (entries, lines) = entries::new_palette(&image, options.max_colors)
-                .map_err(|m| rejected(&png_name, m))?;
+                .map_err(|(code, m)| rejected(code, png_path, m))?;
             (pid, Some(entries), lines)
         }
     };
@@ -223,11 +298,17 @@ pub fn run_with(options: &ImportOptions, editor: Editor) -> Result<Imported, Imp
     }
 
     // Insert.
-    let new_text = editor(&text, format, &additions)
-        .map_err(|e| rejected(&ws_name, format!("cannot add to this worksheet: {e}")))?;
+    let new_text = editor(&text, format, &additions).map_err(|e| {
+        rejected(
+            Code::ImportUnsupportedLayout,
+            ws_path,
+            format!("cannot add to this worksheet: {e}"),
+        )
+    })?;
 
     // Checks.
-    verify(&text, &new_text, format, &additions, id, &image).map_err(|m| rejected(&ws_name, m))?;
+    verify(&text, &new_text, format, &additions, id, &image)
+        .map_err(|m| rejected(Code::ImportVerificationFailed, ws_path, m))?;
 
     let colors = palette_entries.as_ref().map_or_else(
         || {
@@ -254,12 +335,19 @@ pub fn run_with(options: &ImportOptions, editor: Editor) -> Result<Imported, Imp
     );
 
     if !options.dry_run {
-        write_atomically(ws_path, &new_text)
-            .map_err(|e| usage(format!("{ws_name}: cannot write: {e}")))?;
+        write_atomically(ws_path, &new_text).map_err(|e| {
+            ImportError::Usage(
+                Problem::new(Code::OutputWrite, format!("cannot write: {e}")).in_file(ws_path),
+            )
+        })?;
     }
     Ok(Imported {
         text: new_text,
         summary,
+        added: pointers,
+        width: image.width(),
+        height: image.height(),
+        colors,
     })
 }
 

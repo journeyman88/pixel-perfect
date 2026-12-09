@@ -1,0 +1,111 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "urn:pixelPerfect:logging:v1",
+    "title": "Pixel Perfect Logging Message",
+    "description": "One line of the log written to standard error with `--log-format json`. The log is NDJSON: one message per line, each a JSON object valid against this schema. This schema describes the envelope only; the meaning of each code, and the content of its `extendedData`, are documented with the code table.",
+    "$comment": "Compatibility: the top level and `position` are closed, so a new field there requires a new `$id`. New codes, new or renamed domains and titles, and new fields inside `extendedData` keep v1. Consumers identify messages by `code` only, treat an unknown code by its `level`, and ignore unknown fields of `extendedData`. The `if`/`then` below makes `$schema` required on the `start` message; `phase` is required in the `if` so that a message without `phase` (a process message) does not match it.",
+    "type": "object",
+    "properties": {
+        "$schema": {
+            "description": "The URN of this schema, `urn:pixelPerfect:logging:v1`. Written on the `start` message only, so a consumer learns the version from the first line.",
+            "type": "string"
+        },
+        "phase": {
+            "description": "Where the message sits in the execution: `start` is the first line, `end` the last, everything else is `process`. A message without `phase` is a `process` message; the engine omits it to keep lines short.",
+            "enum": ["start", "process", "end"],
+            "$comment": "The whole execution may produce exactly one start, any number of process and exactly one end. The end message may be missing when the process is killed or interrupted twice: the outcome is then the exit code of the process."
+        },
+        "level": {
+            "description": "Severity. `error`: a problem that makes the command fail or that the input must fix. `warn`: a problem that does not change the exit code. `info`: everything else, such as notices and outcomes. Each code has a fixed level, except the `end` message, whose level follows the exit code.",
+            "enum": ["error", "warn", "info"]
+        },
+        "domain": {
+            "description": "The group the message belongs to, such as `sprite`, `render` or `import`. Descriptive: not expected to change, but with no stability guarantee across versions. Use it to group or filter, not to identify a message.",
+            "type": "string"
+        },
+        "title": {
+            "description": "A short name of the message, unique within its domain, such as `row-width` in `sprite`. A shorthand for people, with no stability guarantee across versions: never match on it.",
+            "type": "string"
+        },
+        "code": {
+            "description": "The identifier of the kind of message, and the only field that is stable across versions: once released, a code is never renamed, given another meaning or reused. Codes carry no meaning and are assigned in sequence.",
+            "type": "string",
+            "pattern": "^PP\\-[0-9A-F]{6}$",
+            "minLength": 9,
+            "maxLength": 9,
+            "$comment": "`PP-` followed by six uppercase hexadecimal digits. The space is deliberately large so that codes never need to be recycled. The length limits are implied by the pattern and kept for tools that read them."
+        },
+        "message": {
+            "description": "The human-readable text, in English: the same text `--log-format human` prints, without the file and location prefix. It may be reworded in any version; do not parse it.",
+            "type": "string"
+        },
+        "position": {
+            "description": "Where the message comes from, when it concerns a file. Absent for messages that concern no file, such as command-line usage errors.",
+            "$ref": "#/$defs/positions"
+        },
+        "extendedData": {
+            "description": "Structured data of the message, defined per code (for example counts of a render, or exact durations). Absent when the code defines none. Fractions of a second are objects `{ \"num\": n, \"den\": d }` in lowest terms.",
+            "type": "object",
+            "$comment": "Deliberately open: new information goes here, so that it does not need a new schema version."
+        }
+    },
+    "required" : ["level", "domain", "code", "message"],
+    "unevaluatedProperties": false,
+    "if": { "properties": { "phase": { "const": "start" } }, "required": ["phase"] },
+    "then": { "required": ["$schema"] },
+    "$defs": {
+        "positions": {
+            "description": "The origin of a message: a file, optionally with a location inside it. The location is either a JSON Pointer into the data model or a line and column in the source text, never both.",
+            "type": "object",
+            "properties": {
+                "file": {
+                    "description": "The path of the file, as given on the command line.",
+                    "type": "string"
+                },
+                "pointer": {
+                    "description": "A JSON Pointer (RFC 6901) into the worksheet data model, the same for JSON, YAML and TOML input. The empty string is the root of the worksheet.",
+                    "type": "string"
+                },
+                "line": {
+                    "description": "The 1-based line in the source text. Used when no data model exists yet, such as for syntax errors.",
+                    "type": "integer"
+                },
+                "column": {
+                    "description": "The 1-based column in the source text, always together with `line`.",
+                    "type": "integer"
+                }
+            },
+            "required": ["file"],
+            "oneOf": [
+                {
+                    "$comment": "Only the file is known.",
+                    "not": {
+                        "anyOf": [
+                            { "required": ["pointer"] },
+                            { "required": ["line"] },
+                            { "required": ["column"] }
+                        ]
+                    }
+                },
+                {
+                    "$comment": "A node of the data model.",
+                    "required": ["pointer"],
+                    "not": {
+                        "anyOf": [
+                            { "required": ["line"] },
+                            { "required": ["column"] }
+                        ]
+                    }
+                },
+                {
+                    "$comment": "A position in the source text.",
+                    "required": ["line", "column"],
+                    "not": {
+                        "required": ["pointer"]
+                    }
+                }
+            ],
+            "unevaluatedProperties": false
+        }
+    }
+}

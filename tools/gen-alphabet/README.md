@@ -1,6 +1,6 @@
 # gen-alphabet
 
-Generates [`src/import/alphabet/table.rs`](../../src/import/alphabet/table.rs),
+Generates [`src/lib/import/alphabet/table.rs`](../../src/lib/import/alphabet/table.rs),
 the alphabet `pixel-perfect import` draws palette characters from.
 
 The alphabet holds every character the schema's `char` pattern
@@ -16,7 +16,7 @@ The alphabet holds every character the schema's `char` pattern
 
 The Unicode version must match the one used by `regex-syntax`, the crate
 `jsonschema` uses to evaluate the pattern. Otherwise the alphabet and the
-schema disagree, and the alphabet tests in `src/import/alphabet.rs` fail.
+schema disagree, and the alphabet tests in `src/lib/import/alphabet.rs` fail.
 `regex-syntax` names its version at the top of
 `src/unicode_tables/general_category.rs`.
 
@@ -31,7 +31,7 @@ for f in UnicodeData.txt EastAsianWidth.txt DerivedCoreProperties.txt \
 done
 cd -   # back to the repository root
 cargo run --release --manifest-path tools/gen-alphabet/Cargo.toml -- \
-  /tmp/ucd-$V $V > src/import/alphabet/table.rs
+  /tmp/ucd-$V $V > src/lib/import/alphabet/table.rs
 ```
 
 Changing the table changes which characters an import assigns, so it is a

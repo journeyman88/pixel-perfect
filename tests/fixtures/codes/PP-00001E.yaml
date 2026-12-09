@@ -1,0 +1,8 @@
+# The id is not a portable file name.
+palettes:
+  - id: p
+    colors:
+      - { char: a, rgba: [0, 0, 0] }
+      - { char: b, rgba: [255, 255, 255] }
+sprites:
+  - { id: "a:b", _palette: p, lines: ["a"] }

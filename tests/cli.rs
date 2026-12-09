@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The pixel-perfect Authors
 
-//! The `validate`, `render` and `import` commands.
+//! The `validate`, `render`, `import` and `skill` commands.
 
 mod common;
 #[path = "common/images.rs"]
@@ -708,4 +708,220 @@ fn train_example_renders_at_scale_4_under_the_default_limit() {
         (Some(1024), Some(1024))
     );
     assert_eq!(ride["frameCount"], 128);
+}
+
+// `skill`
+
+/// The version printed by `--version` (`pixel-perfect 0.1.0` → `0.1.0`).
+fn binary_version() -> String {
+    let out = cli().arg("--version").output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    text.trim().rsplit(' ').next().unwrap().to_owned()
+}
+
+/// The YAML front matter of a Markdown text.
+fn front_matter(text: &str) -> serde_json::Value {
+    let body = text.strip_prefix("---\n").expect("front matter");
+    let end = body.find("\n---\n").expect("end of front matter");
+    serde_norway::from_str(&body[..end + 1]).unwrap()
+}
+
+fn skill_source(relative: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("skills/pixel-perfect")
+        .join(relative);
+    std::fs::read_to_string(path).unwrap()
+}
+
+fn printed_skill() -> String {
+    let out = cli().arg("skill").output().unwrap();
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn skill_prints_the_versioned_skill_from_any_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = cli()
+        .current_dir(dir.path())
+        .arg("skill")
+        .assert()
+        .code(0)
+        .stderr("")
+        .get_output()
+        .clone();
+    let text = String::from_utf8(out.stdout).unwrap();
+    let front = front_matter(&text);
+    assert_eq!(front["name"], "pixel-perfect");
+    assert_eq!(
+        front["metadata"]["pixel-perfect-version"],
+        binary_version().as_str()
+    );
+    // The body is the source, untouched.
+    let source = skill_source("SKILL.md");
+    let source_body = &source[source.find("\n---\n").unwrap()..];
+    assert!(text.ends_with(source_body));
+}
+
+#[test]
+fn skill_install_writes_the_whole_skill() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = cli()
+        .current_dir(dir.path())
+        .args(["skill", "--install", ".claude/skills"])
+        .assert()
+        .code(0)
+        .stdout("")
+        .get_output()
+        .clone();
+    let skill = dir.path().join(".claude/skills/pixel-perfect");
+    let read = |p: &str| std::fs::read_to_string(skill.join(p)).unwrap();
+    assert_eq!(read("SKILL.md"), printed_skill());
+    for reference in [
+        "references/worksheet-format.md",
+        "references/diagnostics.md",
+    ] {
+        assert_eq!(read(reference), skill_source(reference), "{reference}");
+    }
+    assert_eq!(
+        read("references/worksheet.schema.json"),
+        std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("schema/worksheet.schema.json")
+        )
+        .unwrap()
+    );
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+    assert!(
+        stderr.starts_with(&format!(
+            "{}: ",
+            std::path::Path::new(".claude/skills")
+                .join("pixel-perfect")
+                .display()
+        )),
+        "{stderr}"
+    );
+    assert!(stderr.contains("4 written, 0 unchanged"), "{stderr}");
+}
+
+#[test]
+fn skill_reinstall_keeps_other_files_and_unchanged_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let install = || {
+        cli()
+            .args(["skill", "--install"])
+            .arg(dir.path())
+            .assert()
+            .code(0)
+            .get_output()
+            .clone()
+    };
+    install();
+    let skill = dir.path().join("pixel-perfect");
+    std::fs::write(skill.join("notes.md"), "my notes\n").unwrap();
+    // Age every file, then make one stale as an older version would have it.
+    let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    let age = |p: &std::path::Path| {
+        std::fs::File::options()
+            .write(true)
+            .open(p)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+    };
+    std::fs::write(skill.join("references/diagnostics.md"), "stale\n").unwrap();
+    for p in [
+        "SKILL.md",
+        "notes.md",
+        "references/diagnostics.md",
+        "references/worksheet-format.md",
+        "references/worksheet.schema.json",
+    ] {
+        age(&skill.join(p));
+    }
+    let out = install();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stderr.contains("1 written, 3 unchanged"), "{stderr}");
+    let modified = |p: &str| {
+        std::fs::metadata(skill.join(p))
+            .unwrap()
+            .modified()
+            .unwrap()
+    };
+    assert_eq!(
+        std::fs::read_to_string(skill.join("notes.md")).unwrap(),
+        "my notes\n"
+    );
+    assert_eq!(modified("notes.md"), old);
+    assert_eq!(modified("SKILL.md"), old);
+    assert_eq!(modified("references/worksheet.schema.json"), old);
+    assert_ne!(modified("references/diagnostics.md"), old);
+    assert_eq!(
+        std::fs::read_to_string(skill.join("references/diagnostics.md")).unwrap(),
+        skill_source("references/diagnostics.md")
+    );
+}
+
+#[test]
+fn skill_install_into_an_unwritable_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocker = dir.path().join("file");
+    std::fs::write(&blocker, "x").unwrap();
+    let target = blocker.join("skills");
+    let out = cli()
+        .args(["skill", "--install"])
+        .arg(&target)
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stderr.contains(&target.display().to_string()), "{stderr}");
+    assert!(stderr.contains("cannot write"), "{stderr}");
+
+    let out = cli()
+        .args(["skill", "--log-format", "json", "--install"])
+        .arg(&target)
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    let lines = common::log_lines(&out.stderr, true);
+    let error = lines.iter().find(|l| l["code"] == "PP-000028").unwrap();
+    assert_eq!(error["domain"], "output");
+    assert_eq!(error["title"], "write");
+    assert!(
+        error["position"]["file"]
+            .as_str()
+            .unwrap()
+            .starts_with(&target.display().to_string())
+    );
+}
+
+#[test]
+fn skill_install_in_json() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = cli()
+        .args(["--log-format", "json", "skill", "--install"])
+        .arg(dir.path())
+        .assert()
+        .code(0)
+        .stdout("")
+        .get_output()
+        .clone();
+    let lines = common::log_lines(&out.stderr, true);
+    assert_eq!(lines.len(), 3, "{lines:#?}");
+    let installed = &lines[1];
+    assert_eq!(installed["code"], "PP-000039");
+    assert_eq!(installed["domain"], "skill");
+    assert_eq!(installed["title"], "installed");
+    assert_eq!(installed["level"], "info");
+    assert_eq!(
+        installed["position"]["file"],
+        dir.path().join("pixel-perfect").display().to_string()
+    );
+    assert_eq!(
+        installed["extendedData"],
+        serde_json::json!({ "written": 4, "unchanged": 0 })
+    );
+    assert_eq!(lines[0]["extendedData"]["command"], "skill");
 }

@@ -22,6 +22,11 @@ struct Watch {
 
 impl Watch {
     fn start() -> Watch {
+        Watch::start_with(&[])
+    }
+
+    /// Starts `watch` with `extra` options.
+    fn start_with(extra: &[&str]) -> Watch {
         let dir = tempfile::tempdir().unwrap();
         std::fs::copy(
             common::fixture("valid/watch.json"),
@@ -31,6 +36,7 @@ impl Watch {
         let log = std::fs::File::create(dir.path().join("watch.log")).unwrap();
         let child = Command::new(env!("CARGO_BIN_EXE_pixel-perfect"))
             .args(["watch", "watch.json", "-o", "out"])
+            .args(extra)
             .current_dir(dir.path())
             .stdout(Stdio::null())
             .stderr(log)
@@ -53,7 +59,12 @@ impl Watch {
     fn renders(&self) -> usize {
         self.log()
             .lines()
-            .filter(|l| l.contains("] rendered:") || l.contains("] failed:"))
+            .filter(|l| {
+                l.contains("] rendered:")
+                    || l.contains("] failed:")
+                    || l.contains("\"PP-000020\"")
+                    || l.contains("\"PP-000021\"")
+            })
             .count()
     }
 
@@ -245,7 +256,7 @@ fn rendered_hero(lines: [&str; 2]) -> Vec<u8> {
 fn a_burst_of_saves_gives_few_renders() {
     // The file watcher delays and groups events, so the gaps the watch sees
     // are not the gaps between the saves, and the exact number of renders
-    // is not predictable here; the unit tests in `src/watch.rs` check it.
+    // is not predictable here; the unit tests in `src/cli/watch.rs` check it.
     // End to end: a burst is debounced, and its last save is rendered.
     let watch = Watch::start();
     let hero = watch.path("out/sprites/hero.png");
@@ -289,4 +300,56 @@ fn saves_that_never_pause_still_render() {
     let expected = rendered_hero(alternate(i - 1));
     let hero = watch.path("out/sprites/hero.png");
     wait_until(|| std::fs::read(&hero).unwrap() == expected, || watch.log());
+}
+
+#[cfg(unix)]
+#[test]
+fn json_log_of_a_watch_session() {
+    let mut watch = Watch::start_with(&["--log-format", "json"]);
+    watch.save("{\n  \"palettes\": [\n");
+    watch.wait_for_renders(2);
+    std::fs::remove_file(watch.path("watch.json")).unwrap();
+    wait_until(|| watch.log().contains("\"PP-00002D\""), || watch.log());
+    let status = Command::new("kill")
+        .args(["-INT", &watch.child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let start = Instant::now();
+    let code = loop {
+        if let Some(status) = watch.child.try_wait().unwrap() {
+            break status.code();
+        }
+        assert!(start.elapsed() < TIMEOUT, "still running");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(code, Some(0), "{}", watch.log());
+
+    let lines = common::log_lines(watch.log().as_bytes(), true);
+    let codes = common::log_codes(&lines);
+    assert_eq!(
+        codes,
+        [
+            "PP-000001",
+            "PP-000020",
+            "PP-000003",
+            "PP-000021",
+            "PP-00002D",
+            "PP-000002"
+        ],
+        "{}",
+        watch.log()
+    );
+    assert_eq!(lines[0]["extendedData"]["command"], "watch");
+    assert_eq!(lines[1]["extendedData"]["index"], 1);
+    assert_eq!(lines[3]["extendedData"]["index"], 2);
+    assert_eq!(lines[3]["extendedData"]["problems"], 1);
+    assert_eq!(
+        lines[4]["position"],
+        serde_json::json!({ "file": "watch.json" })
+    );
+    assert_eq!(
+        lines[5]["extendedData"],
+        serde_json::json!({ "exitCode": 0, "errors": 1, "warnings": 0 })
+    );
 }

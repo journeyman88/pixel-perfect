@@ -1,0 +1,9 @@
+# Two palettes share an id.
+palettes:
+  - id: p
+    colors:
+      - { char: a, rgba: [0, 0, 0] }
+      - { char: b, rgba: [255, 255, 255] }
+  - id: p
+    colors:
+      - { char: c, rgba: [1, 1, 1] }

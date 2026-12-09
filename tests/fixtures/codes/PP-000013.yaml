@@ -1,0 +1,9 @@
+# The override row is wider than the base sprite.
+palettes:
+  - id: p
+    colors:
+      - { char: a, rgba: [0, 0, 0] }
+      - { char: b, rgba: [255, 255, 255] }
+sprites:
+  - { id: s, _palette: p, lines: ["ab", "ba"] }
+  - { id: t, _sprite: s, overrideLines: { "0": "aaa" } }

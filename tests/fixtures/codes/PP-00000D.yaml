@@ -1,0 +1,8 @@
+# The sprite names a palette that does not exist.
+palettes:
+  - id: p
+    colors:
+      - { char: a, rgba: [0, 0, 0] }
+      - { char: b, rgba: [255, 255, 255] }
+sprites:
+  - { id: s, _palette: nope, lines: ["a"] }

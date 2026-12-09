@@ -1029,11 +1029,19 @@ fn longer_loop_prints_a_notice() {
         json!([{ "kind": "setVisible", "_layer": "light", "value": true, "at": 4 }]);
     doc["exports"] = json!(["/sequences/drift"]);
     let (_, plan, manifest) = render_sequence(doc, OutputFormat::Png);
+    let messages: Vec<String> = plan.notices.iter().map(|n| n.to_string()).collect();
     assert_eq!(
-        plan.notices,
+        messages,
         [
             "/sequences/drift loops every 5/2 s (its own duration is 5/4 s) because of its animated layers"
         ]
+    );
+    let notice = &plan.notices[0];
+    assert_eq!(notice.code, pixel_perfect::Code::SequenceLongerLoop);
+    assert_eq!(notice.pointer, "/sequences/0");
+    assert_eq!(
+        serde_json::Value::Object(notice.data.clone()),
+        json!({ "loop": { "num": 5, "den": 2 }, "duration": { "num": 5, "den": 4 } })
     );
     assert_eq!(
         manifest.entry("/sequences/drift").unwrap().loop_seconds,

@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::error::Diagnostic;
+use crate::error::{Code, Diagnostic};
 use crate::model::{
     Element, ElementSource, Panel, Rotation, Sequence, Timeline, Transform, Transition, Worksheet,
 };
@@ -39,6 +39,7 @@ fn check_unique<'a>(
     for (i, id) in ids.enumerate() {
         if let Some(first) = seen.get(id) {
             diagnostics.push(Diagnostic::at(
+                Code::IdDuplicate,
                 pointer(i),
                 format!("duplicate {kind} id {id:?} (first defined at index {first})"),
             ));
@@ -103,6 +104,7 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
             };
             if let Some(first) = seen.get(id) {
                 diagnostics.push(Diagnostic::at(
+                    Code::IdDuplicate,
                     format!("/scenes/{i}/layers/{j}/id"),
                     format!(
                         "duplicate layer id {id:?} in scene {:?} (first defined at index {first})",
@@ -124,7 +126,7 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
         let mut seen: HashMap<&str, usize> = HashMap::new();
         for (e, id) in element_ids {
             if let Some(first) = seen.get(id) {
-                diagnostics.push(Diagnostic::at(
+                diagnostics.push(Diagnostic::at(Code::IdDuplicate,
                     format!("/panels/{p}/elements/{e}/id"),
                     format!("duplicate element id {id:?} in panel {:?} (first defined at index {first})", panel.id),
                 ));
@@ -145,7 +147,11 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
     // References.
     let mut reference = |index: &HashMap<&str, usize>, kind: &str, id: &str, pointer: String| {
         if !index.contains_key(id) {
-            diagnostics.push(Diagnostic::at(pointer, format!("unknown {kind} {id:?}")));
+            diagnostics.push(Diagnostic::at(
+                Code::ReferenceUnknown,
+                pointer,
+                format!("unknown {kind} {id:?}"),
+            ));
         }
     };
     for (i, p) in ws.palettes.iter().enumerate() {
@@ -236,6 +242,7 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
                 .find(|e| e.id.as_deref() == Some(element))
             else {
                 diagnostics.push(Diagnostic::at(
+                    Code::ReferenceUnknown,
                     format!("/timelines/{i}/transitions/{j}/_element"),
                     format!("panel {:?} has no element with id {element:?}", panel.id),
                 ));
@@ -244,6 +251,7 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
             if let Transition::SeekFlipbook { frame_index, .. } = transition {
                 match target.source() {
                     ElementSource::Sprite(_) => diagnostics.push(Diagnostic::at(
+                        Code::ReferenceWrongKind,
                         format!("/timelines/{i}/transitions/{j}/_element"),
                         format!(
                             "seekFlipbook targets element {element:?}, which is not a flipbook"
@@ -253,7 +261,7 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
                         if let Some(&fb) = flipbooks.get(f) {
                             let count = ws.flipbooks[fb].frames.len();
                             if *frame_index >= count {
-                                diagnostics.push(Diagnostic::at(
+                                diagnostics.push(Diagnostic::at(Code::TimelineFrameIndex,
                                     format!("/timelines/{i}/transitions/{j}/frameIndex"),
                                     format!(
                                         "frameIndex {frame_index} is out of range: flipbook {f:?} has {count} frames"
@@ -271,6 +279,7 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
         check_sequence_ranges(i, q, &mut diagnostics);
         let Some(&sc) = scenes.get(q.scene.as_str()) else {
             diagnostics.push(Diagnostic::at(
+                Code::ReferenceUnknown,
                 format!("/sequences/{i}/_scene"),
                 format!("unknown scene {:?}", q.scene),
             ));
@@ -281,6 +290,7 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
             let layer = action.layer();
             if !scene.layers.iter().any(|l| l.id.as_deref() == Some(layer)) {
                 diagnostics.push(Diagnostic::at(
+                    Code::ReferenceUnknown,
                     format!("/sequences/{i}/actions/{j}/_layer"),
                     format!("scene {:?} has no layer with id {layer:?}", scene.id),
                 ));
@@ -295,6 +305,7 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
             if let Some(first) = seen.insert(color.char, j) {
                 seen.insert(color.char, first);
                 diagnostics.push(Diagnostic::at(
+                    Code::PaletteDuplicateChar,
                     format!("/palettes/{i}/colors/{j}/char"),
                     format!(
                         "character {:?} is already defined at index {first}",
@@ -361,6 +372,7 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
         };
         if !found {
             diagnostics.push(Diagnostic::at(
+                Code::ExportUnresolved,
                 format!("/exports/{i}"),
                 format!("{pointer:?} does not resolve to an existing resource"),
             ));
@@ -401,11 +413,13 @@ fn check_ranges<'a>(
         if let Some((start, duration)) = item.movement {
             if start >= total {
                 diagnostics.push(Diagnostic::at(
+                    Code::TimeOutside,
                     pointer(j, "start"),
                     format!("start {start} is not inside the {what} (duration {total})"),
                 ));
             } else if start.saturating_add(duration) > total {
                 diagnostics.push(Diagnostic::at(
+                    Code::TimeOverrun,
                     pointer(j, "duration"),
                     format!(
                         "the movement ends at {}, after the end of the {what} ({total})",
@@ -419,6 +433,7 @@ fn check_ranges<'a>(
                 .push((start, duration, j));
         } else if let Some(at) = item.at.filter(|&at| at >= total) {
             diagnostics.push(Diagnostic::at(
+                Code::TimeOutside,
                 pointer(j, "at"),
                 format!("at {at} is not inside the {what} (duration {total})"),
             ));
@@ -429,7 +444,7 @@ fn check_ranges<'a>(
         for pair in list.windows(2) {
             let ((s0, d0, j0), (s1, _, j1)) = (pair[0], pair[1]);
             if s1 < s0.saturating_add(d0) {
-                diagnostics.push(Diagnostic::at(
+                diagnostics.push(Diagnostic::at(Code::TimeOverlap,
                     pointer(j1, "start"),
                     format!(
                         "moveTo on {noun} {target:?} starts at {s1}, while the moveTo at index {j0} runs until {}",
@@ -562,6 +577,7 @@ fn walk_crops(
                 let (x, y, cw, ch) = (u64::from(x), u64::from(y), u64::from(cw), u64::from(ch));
                 if x + cw > w || y + ch > h {
                     diagnostics.push(Diagnostic::at(
+                        Code::TransformCropBounds,
                         format!("{pointer}/{t}/area"),
                         format!(
                             "crop area [{x}, {y}, {cw}, {ch}] does not fit in the {w}x{h} image"

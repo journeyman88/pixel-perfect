@@ -1,0 +1,4 @@
+# Two palettes inherit from each other.
+palettes:
+  - { id: x, _palette: y, colors: [{ char: a, rgba: [0, 0, 0] }] }
+  - { id: y, _palette: x, colors: [{ char: b, rgba: [0, 0, 0] }] }

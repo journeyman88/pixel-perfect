@@ -1,0 +1,36 @@
+# The sequence lasts 4 s, but its timeline layer loops every 1.5 s:
+# the file loops every 12 s.
+palettes:
+  - id: p
+    colors:
+      - { char: a, rgba: [0, 0, 0] }
+      - { char: b, rgba: [255, 255, 255] }
+sprites:
+  - { id: s, _palette: p, lines: ["a"] }
+panels:
+  - id: dot
+    width: 1
+    height: 1
+    elements:
+      - { id: d, _sprite: s, coordinates: [0, 0] }
+timelines:
+  - id: blink
+    _panel: dot
+    fps: 2
+    duration: 3
+    transitions:
+      - { kind: setVisible, _element: d, value: false, at: 1 }
+scenes:
+  - id: night
+    width: 2
+    height: 1
+    layers:
+      - { id: a, _timeline: blink, coordinates: [0, 0] }
+sequences:
+  - id: night
+    _scene: night
+    fps: 1
+    duration: 4
+    actions:
+      - { kind: moveTo, _layer: a, coordinates: [1, 0], start: 0, duration: 4 }
+exports: [/sequences/night]

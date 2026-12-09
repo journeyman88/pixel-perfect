@@ -1,0 +1,47 @@
+# Nested coprime rates (89 and 83 fps flipbooks, one restarted by a 97 fps
+# timeline): some frame lasts a fraction whose denominator no APNG delay holds.
+palettes:
+  - id: p
+    colors:
+      - { char: a, rgba: [1, 0, 0] }
+      - { char: b, rgba: [2, 0, 0] }
+      - { char: c, rgba: [3, 0, 0] }
+      - { char: d, rgba: [4, 0, 0] }
+sprites:
+  - { id: a, _palette: p, lines: ["a"] }
+  - { id: b, _palette: p, lines: ["b"] }
+  - { id: c, _palette: p, lines: ["c"] }
+  - { id: d, _palette: p, lines: ["d"] }
+flipbooks:
+  - id: f89
+    width: 1
+    height: 1
+    fps: 89
+    frames:
+      - { _sprite: a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: b, coordinates: [0, 0], duration: 1 }
+  - id: f83
+    width: 1
+    height: 1
+    fps: 83
+    frames:
+      - { _sprite: c, coordinates: [0, 0], duration: 1 }
+      - { _sprite: d, coordinates: [0, 0], duration: 1 }
+panels:
+  - { id: t, width: 1, height: 1, elements: [{ id: e, _flipbook: f89, coordinates: [0, 0] }] }
+  - { id: p, width: 1, height: 1, elements: [{ _flipbook: f83, coordinates: [0, 0] }] }
+timelines:
+  - id: tl
+    _panel: t
+    fps: 97
+    duration: 97
+    transitions:
+      - { kind: seekFlipbook, _element: e, at: 1 }
+scenes:
+  - id: s
+    width: 1
+    height: 1
+    layers:
+      - { _timeline: tl, coordinates: [0, 0] }
+      - { _panel: p, coordinates: [0, 0] }
+exports: [/scenes/s]

@@ -1,0 +1,14 @@
+# The crop area is outside the 2x1 sprite.
+palettes:
+  - id: p
+    colors:
+      - { char: a, rgba: [0, 0, 0] }
+      - { char: b, rgba: [255, 255, 255] }
+sprites:
+  - { id: s, _palette: p, lines: ["ab"] }
+panels:
+  - id: stage
+    width: 2
+    height: 2
+    elements:
+      - { _sprite: s, coordinates: [0, 0], transforms: [{ kind: crop, area: [0, 0, 5, 5] }] }

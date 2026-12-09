@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde_json::{Map, Number, Value};
 
-use crate::error::{Diagnostic, Location};
+use crate::error::{Code, Diagnostic, Location};
 
 /// A supported worksheet text format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,7 +53,11 @@ fn parse_json(text: &str) -> Result<Value, Vec<Diagnostic>> {
         } else {
             Location::Unknown
         };
-        vec![Diagnostic::new(location, format!("invalid JSON: {e}"))]
+        vec![Diagnostic::new(
+            Code::SyntaxJson,
+            location,
+            format!("invalid JSON: {e}"),
+        )]
     })
 }
 
@@ -65,7 +69,11 @@ fn parse_yaml(text: &str) -> Result<Value, Vec<Diagnostic>> {
                 line: l.line(),
                 column: l.column(),
             });
-        vec![Diagnostic::new(location, format!("invalid YAML: {e}"))]
+        vec![Diagnostic::new(
+            Code::SyntaxYaml,
+            location,
+            format!("invalid YAML: {e}"),
+        )]
     })?;
     let mut errors = Vec::new();
     let value = yaml_to_json(yaml, &mut String::new(), &mut errors);
@@ -112,6 +120,7 @@ fn yaml_to_json(
                     Y::Number(n) if n.is_i64() || n.is_u64() => n.to_string(),
                     other => {
                         errors.push(Diagnostic::at(
+                            Code::ConversionKey,
                             path.clone(),
                             format!("mapping key must be a string or an integer, found {other:?}"),
                         ));
@@ -125,6 +134,7 @@ fn yaml_to_json(
         }
         Y::Tagged(tagged) => {
             errors.push(Diagnostic::at(
+                Code::ConversionTag,
                 path.clone(),
                 format!("YAML tag {} has no JSON equivalent", tagged.tag),
             ));
@@ -139,6 +149,7 @@ fn parse_toml(text: &str) -> Result<Value, Vec<Diagnostic>> {
             .span()
             .map_or(Location::Unknown, |span| line_column(text, span.start));
         vec![Diagnostic::new(
+            Code::SyntaxToml,
             location,
             format!("invalid TOML: {}", e.message()),
         )]
@@ -161,6 +172,7 @@ fn toml_to_json(toml: toml::Value, path: &mut String, errors: &mut Vec<Diagnosti
         T::Boolean(b) => Value::Bool(b),
         T::Datetime(dt) => {
             errors.push(Diagnostic::at(
+                Code::ConversionDateTime,
                 path.clone(),
                 format!("date-time value {dt} has no JSON equivalent"),
             ));
@@ -192,6 +204,7 @@ fn float_to_json(f: f64, path: &str, errors: &mut Vec<Diagnostic>) -> Value {
         Some(n) => Value::Number(n),
         None => {
             errors.push(Diagnostic::at(
+                Code::ConversionNumber,
                 path,
                 format!("number {f} has no JSON equivalent"),
             ));

@@ -1,30 +1,17 @@
 schema: spec-driven
 
 context: |
-  Project: pixel-perfect — a Rust engine that renders lossless pixel art from a
-  declarative worksheet.
+  Project: pixel-perfect, a Rust engine that renders lossless pixel art from
+  a declarative worksheet (JSON, YAML or TOML). This context holds the rules
+  that apply when changing it; what it does is in the specs.
 
-  Input: a worksheet written in JSON, YAML or TOML (format chosen by file
-  extension). All three are loaded into the JSON data model and validated
-  against a single JSON Schema (draft 2020-12): schema/worksheet.schema.json.
-  The schema is the source of truth for the worksheet format. Constraints the
-  schema cannot express are marked with `$comment: "Engine: ..."` and MUST be
-  enforced by the engine as semantic validation. XML input is shelved: do not
-  plan for it.
-
-  Worksheet concepts: palettes (single-char -> RGBA, with inheritance),
-  sprites (character grids, with inheritance and overrideLines), flipbooks
-  (sprite animations), panels (single-plane compositions), timelines (panel
-  animations via transitions), scenes (multi-layer compositions), exports.
-
-  Output: PNG and APNG first; WebP (static and animated, lossless) later.
-  Output format (--format), integer upscale (--scale N), output directory
-  (--output-path), hashed file names (--safe-build) and the image size guard
-  (--max-image-size, default 1GiB) are CLI options, not worksheet fields. CLI flags are kebab-case. Outputs go to
-  <output-path>/<collection>/<id|hash>.<format>, plus manifest.json.
-
-  Stack: Rust (edition 2024, toolchain 1.95), single crate with a library
-  (lib.rs) and a CLI binary (main.rs, clap). Licensed Apache-2.0.
+  Where the truth is:
+  - behavior: openspec/specs/ (one capability per directory);
+  - formats: schema/ (worksheet, manifest, logging; JSON Schema 2020-12).
+    The worksheet schema is the source of truth for the format; rules it
+    cannot express are marked `$comment: "Engine: ..."` and enforced by the
+    engine as semantic validation;
+  - message codes: the table in docs/automation.md, checked by tests.
 
   Engine principles:
   - Deterministic, byte-for-byte reproducible output.
@@ -32,6 +19,28 @@ context: |
   - Alpha is authored as 0.0-1.0 and converted to 8 bits as
     round_half_up(alpha * 255).
   - Compositing is source-over, non-premultiplied, with a fixed rounding rule.
+  - Animation time is exact: durations are fractions of a second, never
+    rounded in APNG; WebP, which stores whole milliseconds, rounds frame end
+    times so that errors never add up.
+
+  Conventions:
+  - Output choices (format, scale, paths, limits) are CLI options, never
+    worksheet fields. CLI flags are kebab-case.
+  - Outputs go to <output-path>/<collection>/<id|hash>.<ext> (a directory of
+    frames with --single-frames), listed in manifest.json; tools read the
+    manifest, never the directory.
+  - Every kind of message has a stable code `PP-` + six hex digits: a new
+    kind gets the next code in sequence; codes are never renamed or reused;
+    PP-FFFFFF is reserved for panics.
+  - XML input is shelved: do not plan for it.
+
+  Stack: Rust edition 2024, minimum Rust 1.88 (`rust-version` in Cargo.toml,
+  checked by CI): no language or library features newer than that. One
+  crate: the library in src/lib/ (the engine), the CLI binary in src/cli/
+  (clap); the library never depends on the CLI. Licensed Apache-2.0.
+
+  Process: a change to behavior starts as an OpenSpec change; refactorings
+  that keep the behavior as the existing tests check it go straight to code.
 
 rules:
   proposal:
