@@ -304,6 +304,44 @@ fn ragged_rows() {
 }
 
 #[test]
+fn ragged_rows_do_not_hide_other_problems_of_the_sprite() {
+    // Two ragged rows, a character missing from the palette and a wrong
+    // declared height: one pass reports all four.
+    let e = invalid_with(&[
+        ("/sprites/0/lines/3", json!("www")),
+        ("/sprites/0/lines/5", json!("zzzzz")),
+        ("/sprites/0/height", json!(9)),
+    ]);
+    assert_error(
+        &e,
+        "/sprites/0/lines/3",
+        "row 3 is 3 pixels wide, but row 0 is 4",
+    );
+    assert_error(
+        &e,
+        "/sprites/0/lines/5",
+        "row 5 is 5 pixels wide, but row 0 is 4",
+    );
+    assert_error(
+        &e,
+        "/sprites/0/lines/5",
+        "character 'z' at row 5, column 0 is not in palette \"base\"",
+    );
+    assert_error(
+        &e,
+        "/sprites/0/height",
+        "declared height 9 does not match the resolved height 8",
+    );
+    // With ragged rows there is no single width to compare `width` with:
+    // the row-width errors are enough.
+    assert!(
+        !e.iter()
+            .any(|d| d.location == pixel_perfect::Location::pointer("/sprites/0/width")),
+        "{e:#?}"
+    );
+}
+
+#[test]
 fn width_is_counted_in_chars_not_bytes() {
     let mut doc = full();
     set(

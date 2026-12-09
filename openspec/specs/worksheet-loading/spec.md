@@ -188,8 +188,12 @@ resolved grid. Every character other than `.` SHALL exist in the sprite's resolv
 palette.
 
 #### Scenario: Ragged rows
-- **WHEN** a sprite has rows of width 6 and 7
-- **THEN** validation fails pointing to the first row whose width differs from row 0
+- **WHEN** a sprite has rows of width 6, 7 and 5
+- **THEN** validation fails with one error for each row whose width differs from row 0, pointing to that row
+
+#### Scenario: Ragged rows do not hide other problems
+- **WHEN** a sprite has ragged rows, a character missing from its palette, and a declared `height` that differs from its number of rows
+- **THEN** validation reports the ragged rows, the character and the `height` in the same pass, and reports nothing about `width`, which has no single value to compare with
 
 #### Scenario: Declared size mismatch
 - **WHEN** a sprite declares `height` 8 but has 6 rows

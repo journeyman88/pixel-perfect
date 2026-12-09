@@ -193,22 +193,27 @@ pub fn resolve_sprites(
         let sprite = &ctx.ws.sprites[i];
         let at = |suffix: &str| format!("/sprites/{i}{suffix}");
         let mut ok = true;
+        // False when the rows have different widths: there is no single width
+        // to compare a declared `width` with.
+        let mut uniform = true;
 
         let (palette, rows, origins) = match &sprite.sprite {
             None => {
                 let lines = sprite.lines.as_deref().unwrap_or_default();
                 let rows: Vec<Vec<char>> = lines.iter().map(|l| l.chars().collect()).collect();
                 let width = rows.first().map_or(0, Vec::len);
-                if let Some(r) = rows.iter().position(|row| row.len() != width) {
-                    diagnostics.push(Diagnostic::at(
-                        Code::SpriteRowWidth,
-                        at(&format!("/lines/{r}")),
-                        format!(
-                            "row {r} is {} pixels wide, but row 0 is {width}",
-                            rows[r].len()
-                        ),
-                    ));
-                    return None;
+                // Every ragged row is reported, and the checks below still
+                // run, so that one pass finds every problem of the sprite.
+                for (r, row) in rows.iter().enumerate() {
+                    if row.len() != width {
+                        diagnostics.push(Diagnostic::at(
+                            Code::SpriteRowWidth,
+                            at(&format!("/lines/{r}")),
+                            format!("row {r} is {} pixels wide, but row 0 is {width}", row.len()),
+                        ));
+                        ok = false;
+                        uniform = false;
+                    }
                 }
                 let origins = (0..rows.len()).map(Origin::Line).collect();
                 (sprite.palette.clone()?, rows, origins)
@@ -266,6 +271,7 @@ pub fn resolve_sprites(
 
         let resolved = ResolvedSprite { palette, rows };
         if let Some(w) = sprite.width
+            && uniform
             && w != resolved.width()
         {
             diagnostics.push(Diagnostic::at(
