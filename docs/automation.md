@@ -53,7 +53,7 @@ render: write errors on standard error are ignored.
 | `PP-000001` | `version` of the engine, and `command`. |
 | `PP-000002` | `exitCode`, and the number of `errors` and `warnings` written before it. |
 | `PP-00000A` | `keyword`: the JSON Schema keyword that failed (`required`, `type`, …). |
-| `PP-000020` | `written`, `unchanged` (files), `manifest` (its path), `durationMs`, and `index` for `watch`. |
+| `PP-000020` | `written`, `unchanged` (files, `manifest.json` included), `manifest` (its path), `durationMs`, and `index` for `watch`. |
 | `PP-000021` | `problems` reported by the render, and `index` for `watch`. It summarizes errors already counted, so `run/end` does not count it. |
 | `PP-000025` | `loop` and `duration`, as fractions `{ "num", "den" }`. |
 | `PP-00002E` | `added` (pointers), `width`, `height`, `colors`, `dryRun`. |
@@ -91,7 +91,8 @@ Each render ends with one `render/completed` (`PP-000020`) or
 `render/failed` (`PP-000021`) line, after the other messages of that render:
 once for `render`, once per render for `watch`.
 
-- `render/completed` has `written` and `unchanged` (file counts),
+- `render/completed` has `written` and `unchanged` (file counts, including
+  `manifest.json`),
   `manifest` (the path of `manifest.json`, under `--output-path` as given)
   and `durationMs`.
 - `render/failed` has `problems`, the number of error messages of that

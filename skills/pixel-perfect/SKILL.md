@@ -52,19 +52,43 @@ Follow this loop for every change to a worksheet:
    ```
 
    `render` checks the render request too (file names, image sizes, animation
-   timing): fix its errors the same way.
-6. Read `out/manifest.json` to learn which files were written, with their
-   sizes, frames and loop length. Never rely on the directory listing: files
-   of earlier renders are never deleted.
+   timing): fix its errors the same way. A successful render reports
+   `PP-000020` `render/completed`, with `extendedData.manifest`, the path of
+   `manifest.json`, and `written` and `unchanged`, counts of files that
+   include `manifest.json` itself.
+6. Read `out/manifest.json` to learn which files were written. Never rely
+   on the directory listing: files of earlier renders are never deleted.
+
+   ```text
+   {
+     "options": { "format": "png", "scale": 1, "safeBuild": false, "singleFrames": false },
+     "files": [
+       { "id": "/sprites/hero", "kind": "static", "path": "sprites/hero.png", "width": 16, "height": 16 },
+       { "id": "/flipbooks/walk", "kind": "animation", "path": "flipbooks/walk.png",
+         "width": 16, "height": 16, "frameCount": 4, "loop": { "num": 1, "den": 1 } }
+     ]
+   }
+   ```
+
+   `id` is the export pointer. `path` is relative to the output path.
+   `width` and `height` are after `--scale`. `loop` is the loop length in
+   seconds, as an exact fraction. With `--single-frames`, an animation is
+   `kind` `frameCollection` instead: no `path` or `frameCount`, but a
+   `frames` list of `{ "index", "path", "duration" }` in playback order,
+   each `duration` a fraction of a second.
 
 The last line of standard error is always `run/end` (`PP-000002`), with
 `extendedData` `{ "exitCode", "errors", "warnings" }`.
 
 To look at a result, render it enlarged into a scratch directory and open the
-PNG; a 16×16 sprite at scale 1 is too small to judge:
+PNG; a 16×16 sprite at scale 1 is too small to judge. Many image viewers show
+only the first frame of an animated PNG: to check an animation, add
+`--single-frames` and look at the frames, named `0000.png`, `0001.png`, … in
+playback order:
 
 ```sh
 pixel-perfect render art.yaml -o preview --scale 8
+pixel-perfect render art.yaml -o preview-frames --scale 8 --single-frames
 ```
 
 ## Resource model
@@ -148,6 +172,9 @@ pixel-perfect render art.yaml -o out --format webp --safe-build --log-format jso
   `<list>/<id>/0000.png`, for tools that cannot read APNG.
 - `--format webp`: lossless WebP; PNG is smaller, use WebP only when asked.
 - `--safe-build`: file names from a hash of each id; any id works.
+
+Every option, with its default: `pixel-perfect render --help` (and `--help`
+after any other command).
 
 An unchanged file is not rewritten. Nothing is written if the worksheet or
 the render request is invalid.

@@ -23,6 +23,12 @@ marked as a fragment. Copy the smallest one that does what you need.
   later on top.
 - Animations count time in frame-units: `fps` frame-units per second, 1 to
   100. Durations, `start` and `at` are whole frame-units.
+- A rendered animation can change at every frame-unit of every animation it
+  contains: an 8 fps flipbook inside a 12 fps timeline runs on a 24 ticks
+  per second clock. Consecutive identical frames are merged into one longer
+  frame, so the `frameCount` of the manifest is often less than the number
+  of frame-units, and frames can last different times. Timing is exact: a
+  frame's duration is a fraction of a second, never rounded in APNG.
 - `description` is accepted on almost everything and ignored when rendering.
 - `$schema` (optional) points editors at the schema:
 
@@ -265,6 +271,16 @@ timelines:
 `seekFlipbook` targets a flipbook element. Two `moveTo` on one element must
 not overlap in time.
 
+How `moveTo` moves: linearly, from the position the element has at `start`
+(as written in the panel, or where an earlier `moveTo` left it) to
+`coordinates`, which are whole pixels. At frame-unit `t` the offset from the
+start position is `(end − start position) · (t − start) / duration`, rounded
+to the nearest pixel, halves away from zero, so a movement to the left
+mirrors the same movement to the right. At `start + duration` the element is
+exactly at `coordinates`, and it stays there until another `moveTo` or the
+end of the loop. A speed of a whole number of pixels per frame-unit never
+rounds.
+
 ## Scenes
 
 A scene stacks panels and timelines as layers. Each layer is flattened on its
@@ -390,8 +406,9 @@ sequences:
       - { kind: moveToZ, _layer: light, at: 12, value: 0 }
 ```
 
-Actions are `moveTo`, `setVisible` and `moveToZ`, with the same timing rules
-as timeline transitions; `_layer` names a layer `id` of the scene. A
+Actions are `moveTo`, `setVisible` and `moveToZ`, with the same timing and
+movement rules as timeline transitions; `_layer` names a layer `id` of the
+scene. A
 sequence renders to `sequences/<id>.png`.
 
 ## Exports
