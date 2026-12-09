@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::error::{Code, Diagnostic};
 
 /// The worksheet JSON Schema (draft 2020-12), embedded at build time.
-pub const WORKSHEET_SCHEMA: &str = include_str!("../schema/worksheet.schema.json");
+pub const WORKSHEET_SCHEMA: &str = include_str!("../../schema/worksheet.schema.json");
 
 fn validator() -> &'static Validator {
     static VALIDATOR: OnceLock<Validator> = OnceLock::new();

@@ -18,9 +18,10 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
-use crate::error::{Code, Diagnostic, Level, LoadError, Location};
-use crate::export::{Notice, RenderError, RenderReport};
-use crate::import::{Imported, Problem};
+use pixel_perfect::error::{Code, Diagnostic, Level, LoadError, Location};
+use pixel_perfect::export::{Notice, RenderError, RenderReport};
+use pixel_perfect::import::{Imported, Problem};
+
 use crate::skill::Installed;
 
 /// The URN of the log schema, written on the `start` message.
@@ -154,10 +155,6 @@ impl Sink {
             errors: AtomicUsize::new(0),
             warnings: AtomicUsize::new(0),
         }
-    }
-
-    pub fn format(&self) -> LogFormat {
-        self.format
     }
 
     /// Writes `message` as JSON, or `human` as text. `human` is `None` for

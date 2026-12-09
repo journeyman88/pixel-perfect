@@ -12,11 +12,14 @@ use clap::Parser;
 use pixel_perfect::{Code, Format, Level, LoadError};
 use regex::Regex;
 
-// The command line of the binary, compiled into this test too: see the
-// header of `src/cli.rs`.
-#[path = "../src/cli.rs"]
+// Two files of the binary, compiled into this test too (see their header
+// comments): the command line, and the embedded skill.
+#[path = "../src/cli/args.rs"]
 #[allow(dead_code)]
-mod cli;
+mod args;
+#[path = "../src/cli/skill.rs"]
+#[allow(dead_code)]
+mod skill;
 
 fn skill_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("skills/pixel-perfect")
@@ -203,7 +206,7 @@ fn check_commands(file: &str, text: &str) -> Vec<String> {
             if words.first().map(String::as_str) != Some("pixel-perfect") {
                 continue;
             }
-            if let Err(e) = cli::Cli::try_parse_from(&words)
+            if let Err(e) = args::Cli::try_parse_from(&words)
                 && !matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion)
             {
                 let error = e.render().to_string();
@@ -486,7 +489,7 @@ fn invalid_snippets_cover_the_common_mistakes() {
 #[test]
 fn the_binary_embeds_exactly_the_skill_directory() {
     let on_disk = skill_files();
-    let mut embedded: Vec<(String, String)> = pixel_perfect::skill::SOURCES
+    let mut embedded: Vec<(String, String)> = skill::SOURCES
         .iter()
         .map(|&(p, t)| (p.to_owned(), t.to_owned()))
         .collect();
@@ -495,7 +498,35 @@ fn the_binary_embeds_exactly_the_skill_directory() {
         |files: &[(String, String)]| files.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
     assert_eq!(names(&embedded), names(&on_disk));
     assert_eq!(embedded, on_disk);
-    assert_eq!(pixel_perfect::skill::SOURCES[0].0, "SKILL.md");
+    assert_eq!(skill::SOURCES[0].0, "SKILL.md");
+}
+
+// The embedded skill. Kept here rather than in `src/cli/skill.rs`, which
+// this file includes: tests there would run twice.
+
+#[test]
+fn version_goes_at_the_end_of_the_front_matter() {
+    let text = "---\nname: x\ndescription: y\n---\n# Body\n";
+    assert_eq!(
+        skill::with_version(text, "1.2.3"),
+        "---\nname: x\ndescription: y\nmetadata:\n  pixel-perfect-version: \"1.2.3\"\n---\n# Body\n"
+    );
+}
+
+#[test]
+fn text_without_front_matter_gets_one() {
+    assert_eq!(
+        skill::with_version("# Body\n", "1.2.3"),
+        "---\nmetadata:\n  pixel-perfect-version: \"1.2.3\"\n---\n# Body\n"
+    );
+}
+
+#[test]
+fn installed_files_are_the_sources_and_the_schema() {
+    let paths: Vec<_> = skill::files().into_iter().map(|(p, _)| p).collect();
+    let mut expected: Vec<_> = skill::SOURCES.iter().map(|&(p, _)| p).collect();
+    expected.push(skill::SCHEMA_PATH);
+    assert_eq!(paths, expected);
 }
 
 // The checker finds what it is meant to find.

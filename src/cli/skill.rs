@@ -3,13 +3,17 @@
 
 //! The agent skill of `skills/pixel-perfect/`, embedded in the binary so that
 //! the skill an agent reads always matches the binary it runs.
+//!
+//! `tests/skill.rs` includes this file with `#[path]` to test it and compare the embedded
+//! files with the directory, so it refers to the library only as
+//! `pixel_perfect::…` and to no other module of the binary.
 
 use std::borrow::Cow;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use crate::schema::WORKSHEET_SCHEMA;
+use pixel_perfect::schema::WORKSHEET_SCHEMA;
 
 /// Name of the skill, and of the directory `install` writes it to.
 pub const NAME: &str = "pixel-perfect";
@@ -17,14 +21,17 @@ pub const NAME: &str = "pixel-perfect";
 /// The files of `skills/pixel-perfect/`, by path relative to it. A test
 /// checks that this list equals the directory content.
 pub const SOURCES: &[(&str, &str)] = &[
-    ("SKILL.md", include_str!("../skills/pixel-perfect/SKILL.md")),
+    (
+        "SKILL.md",
+        include_str!("../../skills/pixel-perfect/SKILL.md"),
+    ),
     (
         "references/diagnostics.md",
-        include_str!("../skills/pixel-perfect/references/diagnostics.md"),
+        include_str!("../../skills/pixel-perfect/references/diagnostics.md"),
     ),
     (
         "references/worksheet-format.md",
-        include_str!("../skills/pixel-perfect/references/worksheet-format.md"),
+        include_str!("../../skills/pixel-perfect/references/worksheet-format.md"),
     ),
 ];
 
@@ -131,34 +138,4 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
     tmp.persist(path).map_err(|e| e.error)?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn version_goes_at_the_end_of_the_front_matter() {
-        let text = "---\nname: x\ndescription: y\n---\n# Body\n";
-        assert_eq!(
-            with_version(text, "1.2.3"),
-            "---\nname: x\ndescription: y\nmetadata:\n  pixel-perfect-version: \"1.2.3\"\n---\n# Body\n"
-        );
-    }
-
-    #[test]
-    fn text_without_front_matter_gets_one() {
-        assert_eq!(
-            with_version("# Body\n", "1.2.3"),
-            "---\nmetadata:\n  pixel-perfect-version: \"1.2.3\"\n---\n# Body\n"
-        );
-    }
-
-    #[test]
-    fn installed_files_are_the_sources_and_the_schema() {
-        let paths: Vec<_> = files().into_iter().map(|(p, _)| p).collect();
-        let mut expected: Vec<_> = SOURCES.iter().map(|&(p, _)| p).collect();
-        expected.push(SCHEMA_PATH);
-        assert_eq!(paths, expected);
-    }
 }

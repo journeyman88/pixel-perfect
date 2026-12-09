@@ -3,10 +3,10 @@
 
 //! The command line of the binary.
 //!
-//! This file belongs to the binary, not to the library: `main.rs` declares it
-//! with `mod cli`, and `tests/skill.rs` includes it with `#[path]` to check
-//! the command lines written in the agent skill. It therefore refers to the
-//! library only as `pixel_perfect::…`, never as `crate::…`.
+//! `main.rs` declares it with `mod args`, and `tests/skill.rs` includes it
+//! with `#[path]` to check the command lines written in the agent skill, so
+//! it refers to the library only as `pixel_perfect::…` and to no other
+//! module of the binary.
 
 use std::path::PathBuf;
 

@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The pixel-perfect Authors
 
+//! The `pixel-perfect` command line. The engine is the `pixel_perfect`
+//! library in `src/lib/`; this crate adds what only the command line needs:
+//! argument parsing ([`args`]), messages on standard error ([`log`]), the
+//! `watch` loop ([`watch`]) and the agent skill ([`skill`]). See the
+//! "Layout" section of the library documentation.
+
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::panic::{self, AssertUnwindSafe};
@@ -15,12 +21,15 @@ use clap::Parser;
 use notify::{RecursiveMode, Watcher};
 use pixel_perfect::export::{self, RenderError, RenderOptions, RenderReport};
 use pixel_perfect::import::{self, ImportError, ImportOptions};
-use pixel_perfect::log::{LogFormat, Sink};
-use pixel_perfect::{Code, LoadError, ResolvedWorksheet, skill, watch};
+use pixel_perfect::{Code, LoadError, ResolvedWorksheet};
 
-mod cli;
+mod args;
+mod log;
+mod skill;
+mod watch;
 
-use cli::{COMMANDS, Cli, Command, Log};
+use args::{COMMANDS, Cli, Command, Log};
+use log::{LogFormat, Sink};
 
 /// Success.
 const OK: u8 = 0;

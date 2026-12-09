@@ -256,7 +256,7 @@ fn rendered_hero(lines: [&str; 2]) -> Vec<u8> {
 fn a_burst_of_saves_gives_few_renders() {
     // The file watcher delays and groups events, so the gaps the watch sees
     // are not the gaps between the saves, and the exact number of renders
-    // is not predictable here; the unit tests in `src/watch.rs` check it.
+    // is not predictable here; the unit tests in `src/cli/watch.rs` check it.
     // End to end: a burst is debounced, and its last save is rendered.
     let watch = Watch::start();
     let hero = watch.path("out/sprites/hero.png");

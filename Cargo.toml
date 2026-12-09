@@ -12,11 +12,11 @@ include = ["src/**", "schema/**", "skills/**", "README.md", "LICENSE"]
 
 [lib]
 name = "pixel_perfect"
-path = "src/lib.rs"
+path = "src/lib/lib.rs"
 
 [[bin]]
 name = "pixel-perfect"
-path = "src/main.rs"
+path = "src/cli/main.rs"
 
 [dependencies]
 blake2 = "0.11"

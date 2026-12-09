@@ -15,6 +15,22 @@
 //!
 //! Import pipeline: [`import`] turns a PNG into a palette and a sprite and
 //! adds them to a worksheet through the format-preserving [`edit`]ors.
+//!
+//! # Layout
+//!
+//! The package has two crates in two directories: this library in
+//! `src/lib/`, the engine and its data model; the `pixel-perfect` binary in
+//! `src/cli/`, the command line, its log on standard error, `watch` and the
+//! agent skill. The library never depends on the binary (the compiler
+//! enforces it), and holds nothing that only the command line needs.
+//!
+//! They stay one package, not a Cargo workspace, while the binary is the only
+//! user of the library: two crates would mean two packages to publish and
+//! version together, with `schema/` and `skills/` moved inside them (a
+//! package includes only files under its own directory). A workspace becomes
+//! worth it when the library gets another user (bindings, WASM, another
+//! tool) or is offered on its own with a designed API; until then this
+//! layout keeps that step a move of `src/lib/`.
 
 pub mod animate;
 pub mod compose;
@@ -25,16 +41,13 @@ pub mod error;
 pub mod export;
 pub mod import;
 pub mod input;
-pub mod log;
 pub mod model;
 pub mod raster;
 pub mod render;
 pub mod resolve;
 pub mod schema;
 pub mod semantic;
-pub mod skill;
 pub mod time;
-pub mod watch;
 pub mod webp;
 
 use std::path::Path;
