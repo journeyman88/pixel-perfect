@@ -244,12 +244,13 @@ fn existing_invalid_fixtures_have_their_codes() {
 }
 
 #[test]
-fn readme_table_matches_the_codes() {
-    // The rows of the code table in README.md, "Machine-readable output":
-    // | `PP-000011` | `sprite` | `row-width` | error | ... |
-    let readme =
-        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md")).unwrap();
-    let rows: Vec<(String, String, String, String)> = readme
+fn code_table_matches_the_codes() {
+    // The rows of the code table in docs/automation.md, "Machine-readable
+    // output": | `PP-000011` | `sprite` | `row-width` | error | ... |
+    let doc =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/automation.md"))
+            .unwrap();
+    let rows: Vec<(String, String, String, String)> = doc
         .lines()
         .filter(|l| l.starts_with("| `PP-") && l.matches(" | ").count() >= 4)
         .map(|l| {

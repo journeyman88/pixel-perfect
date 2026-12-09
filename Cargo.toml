@@ -6,9 +6,10 @@ rust-version = "1.88"
 description = "Renders lossless pixel art (PNG, APNG, WebP) from declarative worksheets"
 license = "Apache-2.0"
 readme = "README.md"
+repository = "https://github.com/journeyman88/pixel-perfect"
 keywords = ["pixel-art", "png", "apng", "sprite", "json-schema"]
 categories = ["graphics", "command-line-utilities"]
-include = ["src/**", "schema/**", "skills/**", "README.md", "LICENSE"]
+include = ["src/**", "schema/**", "skills/**", "docs/**", "README.md", "CONTRIBUTING.md", "LICENSE"]
 
 [lib]
 name = "pixel_perfect"
