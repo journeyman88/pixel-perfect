@@ -1,7 +1,9 @@
 ## ADDED Requirements
 
 ### Requirement: Prune command
-The CLI SHALL provide `pixel-perfect prune <dir> [--force]`. It SHALL read
+The CLI SHALL provide `pixel-perfect prune <dir> [--force]`. `<dir>` is
+required and has no default, not even the current directory: a command line
+without it SHALL be a usage error (exit code 2). It SHALL read
 `<dir>/manifest.json` and delete every image file under `<dir>` that the
 manifest does not list. An image file is a file whose name ends in `.png` or
 `.webp`, compared without regard to letter case, at any depth under `<dir>`.
@@ -17,6 +19,10 @@ the images of every other resource; this SHALL be documented, not prevented.
 #### Scenario: Stale images removed
 - **WHEN** `out/` holds `manifest.json` listing `sprites/knight.png`, plus `sprites/hero.png`, `notes.txt` and `extra/photo.PNG`
 - **THEN** `pixel-perfect prune out --force` deletes `sprites/hero.png` and `extra/photo.PNG`, keeps `sprites/knight.png`, `notes.txt` and `manifest.json`, and exits with code 0
+
+#### Scenario: Directory required
+- **WHEN** `pixel-perfect prune` or `pixel-perfect prune --force` runs without a directory
+- **THEN** a usage error is printed, nothing is read or deleted, and the exit code is 2
 
 #### Scenario: Frames kept
 - **WHEN** the manifest has a frame collection with frames `flipbooks/spin/0000.png` to `0003.png`, and `flipbooks/spin/0004.png` also exists
