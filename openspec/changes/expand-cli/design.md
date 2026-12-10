@@ -30,7 +30,17 @@ otherwise.
 
 **Non-Goals:**
 - Merging the previous manifest into a partial one (option B of the
-  discussion). With `--id` the manifest lists only the selection.
+  discussion), whether as the default of `--id` or as an opt-in `--merge`
+  flag. With `--id` the manifest lists only the selection. A full render is
+  cheap enough that a merge saves little time, and the gaps it would fill
+  are already covered: a full render, optionally with `--clean`, or `prune`
+  after a render with `--id`. A merge would also make the manifest stop
+  describing a single render. That brings stale entries for resources
+  renamed or removed, a consistency rule for `options` across renders, and
+  another policy for an invalid previous manifest, all in the code that
+  decides what gets deleted. An opt-in flag can be added later without
+  changing current behavior, if a concrete need appears (many worksheets
+  sharing one output directory, or renders that are really slow).
 - Cleanup in `render` without a previous manifest, for example by scanning
   directories. Scanning is what `prune` does, as a separate command.
 - Protecting `prune` users from their own manifest: no restriction to the
