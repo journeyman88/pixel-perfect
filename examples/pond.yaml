@@ -1,0 +1,2039 @@
+# A pond through a whole day, 256x256, animated: 32 s loop at 8 fps.
+#
+#   pixel-perfect render pond.yaml -o out --scale 2
+#
+# Writes sequences/day-cycle.png, an APNG that loops forever:
+#
+#   0 s  dawn      pink sky, the land still in shade, the sun rises
+#   2 s  day       blue sky; ducks leave the reeds and swim on the pond
+#  13 s  sunset    orange sky and a warm tint on the land
+#  16 s  evening   twilight; a fox walks to the bank, drinks and leaves
+#  23 s  night     stars, the moon rises and shimmers on the water
+#  31 s  pre-dawn  twilight again, then the loop restarts at dawn
+#
+# Made to keep sprites small and reuse them:
+#
+# - one 1x13 sky gradient, scaled to 256x104; the light of the day is a
+#   flipbook of 36 derived sprites, each the gradient with a palette
+#   interpolated between dawn, day, sunset, twilight and night, one step
+#   every 0.5 s during a change. Its frames last 32 s in all, like the
+#   sequence, so the two stay in step;
+# - the water is a 1x6 gradient scaled to 200x84, the grass a single pixel;
+# - ripples, stars, grass blades, hills and pines are small tiles repeated
+#   with `tile`; the ripple flipbook mirrors its only tile with `flip`;
+# - the oval pond is a rectangle with one 32x16 corner sprite drawn four
+#   times with `flip` and `rotate`;
+# - the sun is the moon sprite with another palette; the moon's reflection
+#   is a 12x16 sprite with a translucent derived palette, stretched with
+#   `scale` and mirrored on alternate frames;
+# - the hen is the drake with another palette, the paddling and lapping
+#   frames are derived sprites that change one row with `overrideLines`,
+#   and the drinking fox is the walking fox with only the head redrawn;
+# - the land darkens and warms under one translucent pixel scaled to
+#   256x156: a flipbook of 50 palettes, color and alpha interpolated;
+# - the hills fade to silhouettes the same way, 32 palettes shared by
+#   the hill and pine tiles.
+
+palettes:
+  # ---- Sky: one gradient (day), and one palette per step of the day ------
+  - id: sky
+    colors:
+      - { char: "a", rgba: [58, 112, 196] }
+      - { char: "b", rgba: [70, 122, 200] }
+      - { char: "c", rgba: [81, 131, 204] }
+      - { char: "d", rgba: [92, 141, 208] }
+      - { char: "e", rgba: [104, 151, 213] }
+      - { char: "f", rgba: [116, 160, 217] }
+      - { char: "g", rgba: [127, 170, 221] }
+      - { char: "h", rgba: [138, 180, 225] }
+      - { char: "i", rgba: [150, 189, 229] }
+      - { char: "j", rgba: [162, 199, 234] }
+      - { char: "k", rgba: [173, 209, 238] }
+      - { char: "l", rgba: [184, 218, 242] }
+      - { char: "m", rgba: [196, 228, 246] }
+  - id: sky-00
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [16, 20, 54] }
+      - { char: "b", rgba: [22, 24, 62] }
+      - { char: "c", rgba: [28, 28, 69] }
+      - { char: "d", rgba: [34, 32, 76] }
+      - { char: "e", rgba: [39, 36, 84] }
+      - { char: "f", rgba: [45, 39, 92] }
+      - { char: "g", rgba: [51, 43, 99] }
+      - { char: "h", rgba: [57, 47, 106] }
+      - { char: "i", rgba: [70, 54, 112] }
+      - { char: "j", rgba: [86, 62, 116] }
+      - { char: "k", rgba: [101, 70, 121] }
+      - { char: "l", rgba: [117, 78, 125] }
+      - { char: "m", rgba: [132, 86, 130] }
+  - id: sky-01
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [28, 34, 76] }
+      - { char: "b", rgba: [38, 39, 82] }
+      - { char: "c", rgba: [48, 45, 89] }
+      - { char: "d", rgba: [58, 51, 96] }
+      - { char: "e", rgba: [68, 57, 103] }
+      - { char: "f", rgba: [78, 62, 109] }
+      - { char: "g", rgba: [88, 68, 116] }
+      - { char: "h", rgba: [97, 74, 122] }
+      - { char: "i", rgba: [109, 82, 126] }
+      - { char: "j", rgba: [122, 91, 129] }
+      - { char: "k", rgba: [136, 100, 132] }
+      - { char: "l", rgba: [149, 109, 135] }
+      - { char: "m", rgba: [163, 118, 138] }
+  - id: sky-02
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [40, 47, 97] }
+      - { char: "b", rgba: [54, 55, 103] }
+      - { char: "c", rgba: [69, 62, 109] }
+      - { char: "d", rgba: [83, 70, 115] }
+      - { char: "e", rgba: [97, 78, 121] }
+      - { char: "f", rgba: [111, 86, 127] }
+      - { char: "g", rgba: [126, 93, 133] }
+      - { char: "h", rgba: [137, 101, 138] }
+      - { char: "i", rgba: [147, 110, 140] }
+      - { char: "j", rgba: [159, 120, 141] }
+      - { char: "k", rgba: [170, 130, 142] }
+      - { char: "l", rgba: [182, 140, 144] }
+      - { char: "m", rgba: [194, 150, 145] }
+  - id: sky-03
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [52, 60, 118] }
+      - { char: "b", rgba: [71, 70, 124] }
+      - { char: "c", rgba: [89, 80, 129] }
+      - { char: "d", rgba: [108, 89, 134] }
+      - { char: "e", rgba: [126, 99, 140] }
+      - { char: "f", rgba: [145, 109, 145] }
+      - { char: "g", rgba: [163, 118, 150] }
+      - { char: "h", rgba: [177, 128, 154] }
+      - { char: "i", rgba: [186, 139, 153] }
+      - { char: "j", rgba: [196, 149, 153] }
+      - { char: "k", rgba: [205, 160, 153] }
+      - { char: "l", rgba: [215, 171, 153] }
+      - { char: "m", rgba: [224, 182, 152] }
+  - id: sky-04
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [64, 74, 140] }
+      - { char: "b", rgba: [87, 86, 145] }
+      - { char: "c", rgba: [109, 97, 149] }
+      - { char: "d", rgba: [132, 109, 154] }
+      - { char: "e", rgba: [155, 120, 158] }
+      - { char: "f", rgba: [178, 132, 163] }
+      - { char: "g", rgba: [200, 143, 167] }
+      - { char: "h", rgba: [217, 155, 169] }
+      - { char: "i", rgba: [225, 167, 167] }
+      - { char: "j", rgba: [232, 178, 166] }
+      - { char: "k", rgba: [240, 190, 164] }
+      - { char: "l", rgba: [247, 202, 162] }
+      - { char: "m", rgba: [255, 214, 160] }
+  - id: sky-05
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [63, 80, 149] }
+      - { char: "b", rgba: [84, 92, 154] }
+      - { char: "c", rgba: [105, 103, 158] }
+      - { char: "d", rgba: [126, 114, 163] }
+      - { char: "e", rgba: [146, 125, 167] }
+      - { char: "f", rgba: [167, 136, 172] }
+      - { char: "g", rgba: [188, 148, 176] }
+      - { char: "h", rgba: [204, 159, 179] }
+      - { char: "i", rgba: [212, 170, 178] }
+      - { char: "j", rgba: [220, 182, 177] }
+      - { char: "k", rgba: [229, 193, 176] }
+      - { char: "l", rgba: [237, 205, 175] }
+      - { char: "m", rgba: [245, 216, 174] }
+  - id: sky-06
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [62, 87, 159] }
+      - { char: "b", rgba: [81, 98, 163] }
+      - { char: "c", rgba: [100, 108, 168] }
+      - { char: "d", rgba: [119, 119, 172] }
+      - { char: "e", rgba: [138, 130, 176] }
+      - { char: "f", rgba: [157, 141, 181] }
+      - { char: "g", rgba: [176, 152, 185] }
+      - { char: "h", rgba: [191, 163, 188] }
+      - { char: "i", rgba: [200, 174, 188] }
+      - { char: "j", rgba: [209, 185, 188] }
+      - { char: "k", rgba: [218, 196, 188] }
+      - { char: "l", rgba: [226, 208, 189] }
+      - { char: "m", rgba: [235, 219, 189] }
+  - id: sky-07
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [61, 93, 168] }
+      - { char: "b", rgba: [78, 104, 172] }
+      - { char: "c", rgba: [95, 114, 177] }
+      - { char: "d", rgba: [112, 125, 181] }
+      - { char: "e", rgba: [129, 135, 185] }
+      - { char: "f", rgba: [147, 146, 190] }
+      - { char: "g", rgba: [164, 157, 194] }
+      - { char: "h", rgba: [178, 167, 197] }
+      - { char: "i", rgba: [187, 178, 198] }
+      - { char: "j", rgba: [197, 189, 200] }
+      - { char: "k", rgba: [206, 199, 201] }
+      - { char: "l", rgba: [216, 210, 202] }
+      - { char: "m", rgba: [226, 221, 203] }
+  - id: sky-08
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [60, 99, 177] }
+      - { char: "b", rgba: [75, 110, 182] }
+      - { char: "c", rgba: [90, 120, 186] }
+      - { char: "d", rgba: [106, 130, 190] }
+      - { char: "e", rgba: [121, 140, 195] }
+      - { char: "f", rgba: [136, 151, 199] }
+      - { char: "g", rgba: [151, 161, 203] }
+      - { char: "h", rgba: [165, 171, 207] }
+      - { char: "i", rgba: [175, 182, 209] }
+      - { char: "j", rgba: [185, 192, 211] }
+      - { char: "k", rgba: [195, 203, 213] }
+      - { char: "l", rgba: [205, 213, 215] }
+      - { char: "m", rgba: [216, 223, 217] }
+  - id: sky-09
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [59, 106, 187] }
+      - { char: "b", rgba: [72, 116, 191] }
+      - { char: "c", rgba: [86, 126, 195] }
+      - { char: "d", rgba: [99, 136, 199] }
+      - { char: "e", rgba: [112, 146, 204] }
+      - { char: "f", rgba: [126, 156, 208] }
+      - { char: "g", rgba: [139, 166, 212] }
+      - { char: "h", rgba: [152, 176, 216] }
+      - { char: "i", rgba: [162, 186, 219] }
+      - { char: "j", rgba: [173, 196, 222] }
+      - { char: "k", rgba: [184, 206, 225] }
+      - { char: "l", rgba: [195, 216, 229] }
+      - { char: "m", rgba: [206, 226, 232] }
+  - id: sky-10
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [58, 112, 196] }
+      - { char: "b", rgba: [70, 122, 200] }
+      - { char: "c", rgba: [81, 131, 204] }
+      - { char: "d", rgba: [92, 141, 208] }
+      - { char: "e", rgba: [104, 151, 213] }
+      - { char: "f", rgba: [116, 160, 217] }
+      - { char: "g", rgba: [127, 170, 221] }
+      - { char: "h", rgba: [138, 180, 225] }
+      - { char: "i", rgba: [150, 189, 229] }
+      - { char: "j", rgba: [162, 199, 234] }
+      - { char: "k", rgba: [173, 209, 238] }
+      - { char: "l", rgba: [184, 218, 242] }
+      - { char: "m", rgba: [196, 228, 246] }
+  - id: sky-11
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [57, 101, 183] }
+      - { char: "b", rgba: [70, 110, 187] }
+      - { char: "c", rgba: [84, 119, 191] }
+      - { char: "d", rgba: [97, 128, 195] }
+      - { char: "e", rgba: [110, 137, 199] }
+      - { char: "f", rgba: [124, 147, 202] }
+      - { char: "g", rgba: [137, 157, 203] }
+      - { char: "h", rgba: [150, 167, 204] }
+      - { char: "i", rgba: [163, 177, 205] }
+      - { char: "j", rgba: [176, 187, 207] }
+      - { char: "k", rgba: [186, 200, 212] }
+      - { char: "l", rgba: [196, 212, 218] }
+      - { char: "m", rgba: [206, 224, 223] }
+  - id: sky-12
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [56, 91, 171] }
+      - { char: "b", rgba: [71, 99, 174] }
+      - { char: "c", rgba: [86, 107, 178] }
+      - { char: "d", rgba: [102, 116, 181] }
+      - { char: "e", rgba: [117, 124, 185] }
+      - { char: "f", rgba: [132, 133, 187] }
+      - { char: "g", rgba: [146, 144, 185] }
+      - { char: "h", rgba: [161, 154, 183] }
+      - { char: "i", rgba: [175, 165, 181] }
+      - { char: "j", rgba: [190, 175, 180] }
+      - { char: "k", rgba: [198, 190, 187] }
+      - { char: "l", rgba: [207, 206, 194] }
+      - { char: "m", rgba: [216, 221, 201] }
+  - id: sky-13
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [55, 80, 158] }
+      - { char: "b", rgba: [72, 88, 161] }
+      - { char: "c", rgba: [89, 96, 164] }
+      - { char: "d", rgba: [106, 103, 167] }
+      - { char: "e", rgba: [123, 111, 170] }
+      - { char: "f", rgba: [140, 119, 172] }
+      - { char: "g", rgba: [156, 130, 167] }
+      - { char: "h", rgba: [172, 141, 162] }
+      - { char: "i", rgba: [188, 152, 158] }
+      - { char: "j", rgba: [204, 164, 153] }
+      - { char: "k", rgba: [211, 181, 161] }
+      - { char: "l", rgba: [218, 199, 170] }
+      - { char: "m", rgba: [226, 217, 178] }
+  - id: sky-14
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [54, 69, 145] }
+      - { char: "b", rgba: [73, 76, 148] }
+      - { char: "c", rgba: [92, 84, 151] }
+      - { char: "d", rgba: [110, 91, 154] }
+      - { char: "e", rgba: [129, 98, 156] }
+      - { char: "f", rgba: [148, 106, 157] }
+      - { char: "g", rgba: [165, 117, 149] }
+      - { char: "h", rgba: [183, 129, 141] }
+      - { char: "i", rgba: [200, 140, 134] }
+      - { char: "j", rgba: [218, 152, 126] }
+      - { char: "k", rgba: [224, 172, 136] }
+      - { char: "l", rgba: [230, 193, 146] }
+      - { char: "m", rgba: [235, 213, 155] }
+  - id: sky-15
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [53, 59, 133] }
+      - { char: "b", rgba: [74, 65, 135] }
+      - { char: "c", rgba: [94, 72, 138] }
+      - { char: "d", rgba: [115, 78, 140] }
+      - { char: "e", rgba: [136, 85, 142] }
+      - { char: "f", rgba: [156, 92, 142] }
+      - { char: "g", rgba: [175, 104, 131] }
+      - { char: "h", rgba: [194, 116, 121] }
+      - { char: "i", rgba: [213, 128, 110] }
+      - { char: "j", rgba: [232, 140, 99] }
+      - { char: "k", rgba: [236, 163, 110] }
+      - { char: "l", rgba: [241, 186, 121] }
+      - { char: "m", rgba: [245, 210, 133] }
+  - id: sky-16
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [52, 48, 120] }
+      - { char: "b", rgba: [74, 54, 122] }
+      - { char: "c", rgba: [97, 60, 124] }
+      - { char: "d", rgba: [120, 66, 126] }
+      - { char: "e", rgba: [142, 71, 128] }
+      - { char: "f", rgba: [164, 78, 127] }
+      - { char: "g", rgba: [185, 91, 113] }
+      - { char: "h", rgba: [205, 103, 100] }
+      - { char: "i", rgba: [226, 116, 86] }
+      - { char: "j", rgba: [246, 128, 72] }
+      - { char: "k", rgba: [249, 154, 85] }
+      - { char: "l", rgba: [252, 180, 97] }
+      - { char: "m", rgba: [255, 206, 110] }
+  - id: sky-17
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [46, 43, 109] }
+      - { char: "b", rgba: [66, 49, 112] }
+      - { char: "c", rgba: [85, 54, 115] }
+      - { char: "d", rgba: [105, 60, 118] }
+      - { char: "e", rgba: [125, 65, 121] }
+      - { char: "f", rgba: [144, 72, 121] }
+      - { char: "g", rgba: [162, 83, 111] }
+      - { char: "h", rgba: [180, 94, 101] }
+      - { char: "i", rgba: [200, 105, 90] }
+      - { char: "j", rgba: [219, 117, 79] }
+      - { char: "k", rgba: [224, 140, 91] }
+      - { char: "l", rgba: [229, 163, 102] }
+      - { char: "m", rgba: [234, 186, 113] }
+  - id: sky-18
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [40, 39, 98] }
+      - { char: "b", rgba: [57, 44, 102] }
+      - { char: "c", rgba: [74, 49, 106] }
+      - { char: "d", rgba: [91, 54, 110] }
+      - { char: "e", rgba: [108, 59, 114] }
+      - { char: "f", rgba: [124, 65, 115] }
+      - { char: "g", rgba: [140, 75, 109] }
+      - { char: "h", rgba: [156, 85, 102] }
+      - { char: "i", rgba: [174, 95, 94] }
+      - { char: "j", rgba: [193, 106, 87] }
+      - { char: "k", rgba: [200, 126, 97] }
+      - { char: "l", rgba: [207, 146, 107] }
+      - { char: "m", rgba: [214, 166, 117] }
+  - id: sky-19
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [34, 34, 87] }
+      - { char: "b", rgba: [48, 39, 92] }
+      - { char: "c", rgba: [62, 44, 97] }
+      - { char: "d", rgba: [76, 49, 101] }
+      - { char: "e", rgba: [91, 53, 106] }
+      - { char: "f", rgba: [105, 59, 109] }
+      - { char: "g", rgba: [118, 67, 106] }
+      - { char: "h", rgba: [131, 75, 103] }
+      - { char: "i", rgba: [148, 85, 99] }
+      - { char: "j", rgba: [166, 95, 94] }
+      - { char: "k", rgba: [175, 112, 103] }
+      - { char: "l", rgba: [184, 129, 111] }
+      - { char: "m", rgba: [194, 146, 120] }
+  - id: sky-20
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [28, 29, 76] }
+      - { char: "b", rgba: [39, 34, 82] }
+      - { char: "c", rgba: [51, 38, 87] }
+      - { char: "d", rgba: [62, 43, 93] }
+      - { char: "e", rgba: [74, 47, 99] }
+      - { char: "f", rgba: [85, 52, 103] }
+      - { char: "g", rgba: [96, 59, 104] }
+      - { char: "h", rgba: [106, 66, 104] }
+      - { char: "i", rgba: [122, 75, 103] }
+      - { char: "j", rgba: [139, 84, 102] }
+      - { char: "k", rgba: [150, 98, 109] }
+      - { char: "l", rgba: [162, 112, 116] }
+      - { char: "m", rgba: [173, 126, 123] }
+  - id: sky-21
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [22, 25, 65] }
+      - { char: "b", rgba: [31, 29, 72] }
+      - { char: "c", rgba: [39, 33, 78] }
+      - { char: "d", rgba: [48, 37, 85] }
+      - { char: "e", rgba: [56, 42, 91] }
+      - { char: "f", rgba: [65, 46, 97] }
+      - { char: "g", rgba: [73, 51, 101] }
+      - { char: "h", rgba: [82, 57, 105] }
+      - { char: "i", rgba: [96, 65, 107] }
+      - { char: "j", rgba: [112, 73, 109] }
+      - { char: "k", rgba: [126, 84, 115] }
+      - { char: "l", rgba: [139, 95, 121] }
+      - { char: "m", rgba: [152, 106, 127] }
+  - id: sky-22
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [16, 20, 54] }
+      - { char: "b", rgba: [22, 24, 62] }
+      - { char: "c", rgba: [28, 28, 69] }
+      - { char: "d", rgba: [34, 32, 76] }
+      - { char: "e", rgba: [39, 36, 84] }
+      - { char: "f", rgba: [45, 39, 92] }
+      - { char: "g", rgba: [51, 43, 99] }
+      - { char: "h", rgba: [57, 47, 106] }
+      - { char: "i", rgba: [70, 54, 112] }
+      - { char: "j", rgba: [86, 62, 116] }
+      - { char: "k", rgba: [101, 70, 121] }
+      - { char: "l", rgba: [117, 78, 125] }
+      - { char: "m", rgba: [132, 86, 130] }
+  - id: sky-23
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [14, 18, 50] }
+      - { char: "b", rgba: [20, 22, 57] }
+      - { char: "c", rgba: [25, 26, 64] }
+      - { char: "d", rgba: [30, 29, 71] }
+      - { char: "e", rgba: [36, 33, 78] }
+      - { char: "f", rgba: [41, 37, 85] }
+      - { char: "g", rgba: [46, 40, 92] }
+      - { char: "h", rgba: [52, 44, 99] }
+      - { char: "i", rgba: [64, 51, 105] }
+      - { char: "j", rgba: [77, 58, 109] }
+      - { char: "k", rgba: [91, 65, 114] }
+      - { char: "l", rgba: [105, 72, 118] }
+      - { char: "m", rgba: [118, 80, 123] }
+  - id: sky-24
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [13, 16, 46] }
+      - { char: "b", rgba: [18, 20, 52] }
+      - { char: "c", rgba: [23, 24, 59] }
+      - { char: "d", rgba: [27, 27, 66] }
+      - { char: "e", rgba: [32, 30, 72] }
+      - { char: "f", rgba: [37, 34, 79] }
+      - { char: "g", rgba: [42, 38, 86] }
+      - { char: "h", rgba: [47, 41, 92] }
+      - { char: "i", rgba: [57, 47, 97] }
+      - { char: "j", rgba: [69, 53, 102] }
+      - { char: "k", rgba: [81, 60, 106] }
+      - { char: "l", rgba: [93, 66, 111] }
+      - { char: "m", rgba: [105, 73, 116] }
+  - id: sky-25
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [12, 15, 41] }
+      - { char: "b", rgba: [16, 18, 48] }
+      - { char: "c", rgba: [20, 21, 54] }
+      - { char: "d", rgba: [24, 25, 60] }
+      - { char: "e", rgba: [29, 28, 66] }
+      - { char: "f", rgba: [33, 31, 73] }
+      - { char: "g", rgba: [37, 35, 79] }
+      - { char: "h", rgba: [41, 38, 85] }
+      - { char: "i", rgba: [50, 43, 90] }
+      - { char: "j", rgba: [61, 49, 95] }
+      - { char: "k", rgba: [71, 55, 99] }
+      - { char: "l", rgba: [81, 61, 104] }
+      - { char: "m", rgba: [92, 66, 108] }
+  - id: sky-26
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [10, 13, 37] }
+      - { char: "b", rgba: [14, 16, 43] }
+      - { char: "c", rgba: [18, 19, 49] }
+      - { char: "d", rgba: [21, 22, 55] }
+      - { char: "e", rgba: [25, 25, 61] }
+      - { char: "f", rgba: [29, 29, 67] }
+      - { char: "g", rgba: [32, 32, 72] }
+      - { char: "h", rgba: [36, 35, 78] }
+      - { char: "i", rgba: [44, 40, 83] }
+      - { char: "j", rgba: [52, 45, 88] }
+      - { char: "k", rgba: [61, 50, 92] }
+      - { char: "l", rgba: [69, 55, 97] }
+      - { char: "m", rgba: [78, 60, 101] }
+  - id: sky-27
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [8, 11, 33] }
+      - { char: "b", rgba: [12, 14, 38] }
+      - { char: "c", rgba: [15, 17, 44] }
+      - { char: "d", rgba: [18, 20, 49] }
+      - { char: "e", rgba: [21, 23, 55] }
+      - { char: "f", rgba: [25, 26, 60] }
+      - { char: "g", rgba: [28, 29, 66] }
+      - { char: "h", rgba: [31, 32, 71] }
+      - { char: "i", rgba: [37, 36, 76] }
+      - { char: "j", rgba: [44, 40, 80] }
+      - { char: "k", rgba: [51, 45, 85] }
+      - { char: "l", rgba: [58, 49, 89] }
+      - { char: "m", rgba: [64, 54, 94] }
+  - id: sky-28
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [7, 10, 28] }
+      - { char: "b", rgba: [10, 12, 34] }
+      - { char: "c", rgba: [12, 15, 39] }
+      - { char: "d", rgba: [15, 18, 44] }
+      - { char: "e", rgba: [18, 20, 49] }
+      - { char: "f", rgba: [21, 23, 54] }
+      - { char: "g", rgba: [23, 26, 59] }
+      - { char: "h", rgba: [26, 29, 64] }
+      - { char: "i", rgba: [31, 32, 69] }
+      - { char: "j", rgba: [36, 36, 73] }
+      - { char: "k", rgba: [41, 40, 78] }
+      - { char: "l", rgba: [46, 43, 82] }
+      - { char: "m", rgba: [51, 47, 86] }
+  - id: sky-29
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [6, 8, 24] }
+      - { char: "b", rgba: [8, 10, 29] }
+      - { char: "c", rgba: [10, 13, 34] }
+      - { char: "d", rgba: [12, 15, 38] }
+      - { char: "e", rgba: [14, 18, 43] }
+      - { char: "f", rgba: [16, 20, 48] }
+      - { char: "g", rgba: [19, 23, 53] }
+      - { char: "h", rgba: [21, 25, 57] }
+      - { char: "i", rgba: [24, 28, 62] }
+      - { char: "j", rgba: [27, 31, 66] }
+      - { char: "k", rgba: [31, 34, 71] }
+      - { char: "l", rgba: [34, 37, 75] }
+      - { char: "m", rgba: [38, 40, 79] }
+  - id: sky-30
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [4, 6, 20] }
+      - { char: "b", rgba: [6, 8, 24] }
+      - { char: "c", rgba: [7, 11, 29] }
+      - { char: "d", rgba: [9, 13, 33] }
+      - { char: "e", rgba: [11, 15, 37] }
+      - { char: "f", rgba: [12, 18, 42] }
+      - { char: "g", rgba: [14, 20, 46] }
+      - { char: "h", rgba: [16, 22, 50] }
+      - { char: "i", rgba: [17, 25, 55] }
+      - { char: "j", rgba: [19, 27, 59] }
+      - { char: "k", rgba: [21, 29, 63] }
+      - { char: "l", rgba: [22, 32, 68] }
+      - { char: "m", rgba: [24, 34, 72] }
+  - id: sky-31
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [6, 8, 26] }
+      - { char: "b", rgba: [8, 11, 31] }
+      - { char: "c", rgba: [11, 14, 35] }
+      - { char: "d", rgba: [13, 16, 40] }
+      - { char: "e", rgba: [15, 19, 45] }
+      - { char: "f", rgba: [18, 21, 50] }
+      - { char: "g", rgba: [20, 24, 55] }
+      - { char: "h", rgba: [23, 26, 60] }
+      - { char: "i", rgba: [26, 30, 64] }
+      - { char: "j", rgba: [30, 33, 69] }
+      - { char: "k", rgba: [34, 36, 73] }
+      - { char: "l", rgba: [38, 39, 77] }
+      - { char: "m", rgba: [42, 43, 82] }
+  - id: sky-32
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [8, 11, 31] }
+      - { char: "b", rgba: [11, 14, 37] }
+      - { char: "c", rgba: [14, 16, 42] }
+      - { char: "d", rgba: [17, 19, 48] }
+      - { char: "e", rgba: [20, 22, 53] }
+      - { char: "f", rgba: [23, 25, 58] }
+      - { char: "g", rgba: [26, 28, 64] }
+      - { char: "h", rgba: [29, 31, 69] }
+      - { char: "i", rgba: [35, 35, 74] }
+      - { char: "j", rgba: [41, 39, 78] }
+      - { char: "k", rgba: [48, 43, 82] }
+      - { char: "l", rgba: [54, 47, 87] }
+      - { char: "m", rgba: [60, 51, 91] }
+  - id: sky-33
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [10, 13, 37] }
+      - { char: "b", rgba: [14, 16, 43] }
+      - { char: "c", rgba: [18, 19, 49] }
+      - { char: "d", rgba: [21, 22, 55] }
+      - { char: "e", rgba: [25, 25, 61] }
+      - { char: "f", rgba: [29, 29, 67] }
+      - { char: "g", rgba: [32, 32, 72] }
+      - { char: "h", rgba: [36, 35, 78] }
+      - { char: "i", rgba: [44, 40, 83] }
+      - { char: "j", rgba: [52, 45, 88] }
+      - { char: "k", rgba: [61, 50, 92] }
+      - { char: "l", rgba: [69, 55, 97] }
+      - { char: "m", rgba: [78, 60, 101] }
+  - id: sky-34
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [12, 15, 43] }
+      - { char: "b", rgba: [16, 19, 49] }
+      - { char: "c", rgba: [21, 22, 56] }
+      - { char: "d", rgba: [25, 25, 62] }
+      - { char: "e", rgba: [30, 29, 68] }
+      - { char: "f", rgba: [34, 32, 75] }
+      - { char: "g", rgba: [39, 36, 81] }
+      - { char: "h", rgba: [43, 39, 88] }
+      - { char: "i", rgba: [53, 44, 93] }
+      - { char: "j", rgba: [64, 50, 97] }
+      - { char: "k", rgba: [74, 57, 102] }
+      - { char: "l", rgba: [85, 63, 106] }
+      - { char: "m", rgba: [96, 69, 111] }
+  - id: sky-35
+    _palette: sky
+    colors:
+      - { char: "a", rgba: [14, 18, 48] }
+      - { char: "b", rgba: [19, 21, 55] }
+      - { char: "c", rgba: [24, 25, 62] }
+      - { char: "d", rgba: [29, 29, 69] }
+      - { char: "e", rgba: [35, 32, 76] }
+      - { char: "f", rgba: [40, 36, 83] }
+      - { char: "g", rgba: [45, 39, 90] }
+      - { char: "h", rgba: [50, 43, 97] }
+      - { char: "i", rgba: [62, 49, 102] }
+      - { char: "j", rgba: [75, 56, 107] }
+      - { char: "k", rgba: [88, 63, 111] }
+      - { char: "l", rgba: [101, 70, 116] }
+      - { char: "m", rgba: [114, 77, 120] }
+  - id: stars
+    colors:
+      - { char: "*", rgba: [250, 248, 220] }
+      - { char: "+", rgba: [150, 156, 196] }
+  # The moon; the sun is the same sprite in warmer colors.
+  - id: moon
+    colors:
+      - { char: "M", rgba: [244, 240, 214] }
+      - { char: "m", rgba: [196, 198, 190] }
+      - { char: "c", rgba: [212, 208, 182] }
+  - id: sun
+    _palette: moon
+    colors:
+      - { char: "M", rgba: [255, 246, 196] }
+      - { char: "m", rgba: [255, 206, 96] }
+      - { char: "c", rgba: [255, 236, 160] }
+  # Moonlight on the water: the moon colors, translucent.
+  - id: moon-glint
+    _palette: moon
+    colors:
+      - { char: "M", rgba: [244, 240, 214, 0.85] }
+      - { char: "m", rgba: [220, 222, 210, 0.5] }
+
+  # ---- Land and water -------------------------------------------------------
+  - id: hills
+    colors:
+      - { char: "h", rgba: [104, 150, 140] }  # far hill
+      - { char: "H", rgba: [124, 170, 150] }  # far hill, lit
+      - { char: "t", rgba: [46, 96, 66] }     # pine
+      - { char: "T", rgba: [36, 78, 54] }     # pine, shadow
+  # Hills, one palette per step from day colors to night silhouettes.
+  - id: hills-00
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [48, 63, 84] }
+      - { char: "H", rgba: [60, 74, 96] }
+      - { char: "t", rgba: [22, 40, 42] }
+      - { char: "T", rgba: [16, 32, 33] }
+  - id: hills-01
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [56, 75, 92] }
+      - { char: "H", rgba: [68, 87, 103] }
+      - { char: "t", rgba: [25, 48, 45] }
+      - { char: "T", rgba: [19, 38, 36] }
+  - id: hills-02
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [63, 86, 99] }
+      - { char: "H", rgba: [77, 100, 110] }
+      - { char: "t", rgba: [28, 55, 48] }
+      - { char: "T", rgba: [22, 44, 39] }
+  - id: hills-03
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [71, 98, 107] }
+      - { char: "H", rgba: [85, 112, 118] }
+      - { char: "t", rgba: [32, 63, 52] }
+      - { char: "T", rgba: [24, 50, 41] }
+  - id: hills-04
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [78, 109, 114] }
+      - { char: "H", rgba: [94, 125, 125] }
+      - { char: "t", rgba: [35, 70, 55] }
+      - { char: "T", rgba: [27, 56, 44] }
+  - id: hills-05
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [82, 116, 118] }
+      - { char: "H", rgba: [99, 133, 129] }
+      - { char: "t", rgba: [37, 74, 57] }
+      - { char: "T", rgba: [28, 60, 46] }
+  - id: hills-06
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [87, 123, 123] }
+      - { char: "H", rgba: [104, 140, 133] }
+      - { char: "t", rgba: [39, 79, 59] }
+      - { char: "T", rgba: [30, 64, 47] }
+  - id: hills-07
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [91, 130, 127] }
+      - { char: "H", rgba: [109, 148, 137] }
+      - { char: "t", rgba: [40, 83, 60] }
+      - { char: "T", rgba: [31, 67, 49] }
+  - id: hills-08
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [95, 136, 131] }
+      - { char: "H", rgba: [114, 155, 142] }
+      - { char: "t", rgba: [42, 87, 62] }
+      - { char: "T", rgba: [33, 71, 51] }
+  - id: hills-09
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [100, 143, 136] }
+      - { char: "H", rgba: [119, 163, 146] }
+      - { char: "t", rgba: [44, 92, 64] }
+      - { char: "T", rgba: [34, 74, 52] }
+  - id: hills-10
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [104, 150, 140] }
+      - { char: "H", rgba: [124, 170, 150] }
+      - { char: "t", rgba: [46, 96, 66] }
+      - { char: "T", rgba: [36, 78, 54] }
+  - id: hills-11
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [98, 140, 134] }
+      - { char: "H", rgba: [117, 159, 144] }
+      - { char: "t", rgba: [43, 90, 63] }
+      - { char: "T", rgba: [34, 73, 52] }
+  - id: hills-12
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [91, 130, 127] }
+      - { char: "H", rgba: [109, 148, 137] }
+      - { char: "t", rgba: [40, 83, 60] }
+      - { char: "T", rgba: [31, 67, 49] }
+  - id: hills-13
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [85, 120, 121] }
+      - { char: "H", rgba: [101, 136, 131] }
+      - { char: "t", rgba: [38, 77, 58] }
+      - { char: "T", rgba: [29, 62, 47] }
+  - id: hills-14
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [78, 109, 114] }
+      - { char: "H", rgba: [94, 125, 125] }
+      - { char: "t", rgba: [35, 70, 55] }
+      - { char: "T", rgba: [27, 56, 44] }
+  - id: hills-15
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [72, 99, 108] }
+      - { char: "H", rgba: [86, 114, 118] }
+      - { char: "t", rgba: [32, 64, 52] }
+      - { char: "T", rgba: [25, 51, 42] }
+  - id: hills-16
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [65, 89, 101] }
+      - { char: "H", rgba: [79, 103, 112] }
+      - { char: "t", rgba: [29, 57, 49] }
+      - { char: "T", rgba: [22, 45, 39] }
+  - id: hills-17
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [59, 79, 95] }
+      - { char: "H", rgba: [71, 92, 106] }
+      - { char: "t", rgba: [26, 51, 46] }
+      - { char: "T", rgba: [20, 40, 37] }
+  - id: hills-18
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [52, 69, 88] }
+      - { char: "H", rgba: [64, 80, 100] }
+      - { char: "t", rgba: [24, 44, 44] }
+      - { char: "T", rgba: [18, 35, 34] }
+  - id: hills-19
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [49, 65, 85] }
+      - { char: "H", rgba: [61, 76, 97] }
+      - { char: "t", rgba: [22, 41, 42] }
+      - { char: "T", rgba: [17, 32, 33] }
+  - id: hills-20
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [47, 60, 83] }
+      - { char: "H", rgba: [57, 71, 94] }
+      - { char: "t", rgba: [21, 39, 41] }
+      - { char: "T", rgba: [16, 30, 32] }
+  - id: hills-21
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [44, 56, 80] }
+      - { char: "H", rgba: [54, 66, 92] }
+      - { char: "t", rgba: [20, 36, 40] }
+      - { char: "T", rgba: [15, 28, 31] }
+  - id: hills-22
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [41, 51, 77] }
+      - { char: "H", rgba: [51, 61, 89] }
+      - { char: "t", rgba: [19, 33, 39] }
+      - { char: "T", rgba: [14, 25, 30] }
+  - id: hills-23
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [38, 47, 74] }
+      - { char: "H", rgba: [48, 56, 86] }
+      - { char: "t", rgba: [18, 30, 38] }
+      - { char: "T", rgba: [13, 23, 29] }
+  - id: hills-24
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [36, 43, 72] }
+      - { char: "H", rgba: [44, 52, 83] }
+      - { char: "t", rgba: [16, 28, 36] }
+      - { char: "T", rgba: [12, 21, 28] }
+  - id: hills-25
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [33, 38, 69] }
+      - { char: "H", rgba: [41, 47, 81] }
+      - { char: "t", rgba: [15, 25, 35] }
+      - { char: "T", rgba: [11, 18, 27] }
+  - id: hills-26
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [30, 34, 66] }
+      - { char: "H", rgba: [38, 42, 78] }
+      - { char: "t", rgba: [14, 22, 34] }
+      - { char: "T", rgba: [10, 16, 26] }
+  - id: hills-27
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [33, 39, 69] }
+      - { char: "H", rgba: [42, 47, 81] }
+      - { char: "t", rgba: [15, 25, 35] }
+      - { char: "T", rgba: [11, 19, 27] }
+  - id: hills-28
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [36, 44, 72] }
+      - { char: "H", rgba: [45, 53, 84] }
+      - { char: "t", rgba: [17, 28, 37] }
+      - { char: "T", rgba: [12, 21, 28] }
+  - id: hills-29
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [39, 48, 75] }
+      - { char: "H", rgba: [49, 58, 87] }
+      - { char: "t", rgba: [18, 31, 38] }
+      - { char: "T", rgba: [13, 24, 30] }
+  - id: hills-30
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [42, 53, 78] }
+      - { char: "H", rgba: [52, 63, 90] }
+      - { char: "t", rgba: [19, 34, 39] }
+      - { char: "T", rgba: [14, 26, 31] }
+  - id: hills-31
+    _palette: hills
+    colors:
+      - { char: "h", rgba: [45, 58, 81] }
+      - { char: "H", rgba: [56, 69, 93] }
+      - { char: "t", rgba: [21, 37, 41] }
+      - { char: "T", rgba: [15, 29, 32] }
+  - id: land
+    colors:
+      - { char: "g", rgba: [92, 154, 64] }   # grass
+      - { char: "d", rgba: [66, 124, 50] }   # grass blade, dark
+      - { char: "l", rgba: [136, 188, 84] }  # grass blade, light
+      - { char: "s", rgba: [176, 154, 104] } # muddy shore
+      - { char: "c", rgba: [112, 70, 40] }   # cattail
+      - { char: "r", rgba: [70, 130, 54] }   # reed
+      - { char: "R", rgba: [44, 96, 44] }    # reed, shadow
+      - { char: "p", rgba: [128, 128, 136] } # stone
+      - { char: "P", rgba: [170, 170, 176] } # stone, lit
+      - { char: "q", rgba: [80, 82, 92] }    # stone, shadow
+  - id: water
+    colors:
+      - { char: "1", rgba: [128, 176, 214] }  # far side: reflects the sky
+      - { char: "2", rgba: [106, 160, 204] }
+      - { char: "3", rgba: [88, 142, 192] }
+      - { char: "4", rgba: [72, 124, 178] }
+      - { char: "5", rgba: [60, 108, 164] }
+      - { char: "6", rgba: [50, 94, 150] }    # near side
+      - { char: "r", rgba: [255, 255, 255, 0.35] }  # ripple, light
+      - { char: "R", rgba: [16, 40, 90, 0.25] }     # ripple, dark
+      - { char: "p", rgba: [62, 132, 70] }    # lily pad
+      - { char: "P", rgba: [96, 166, 86] }    # lily pad, lit
+      - { char: "f", rgba: [246, 170, 200] }  # water lily
+      - { char: "F", rgba: [255, 236, 150] }  # water lily, heart
+
+  # ---- Animals --------------------------------------------------------------
+  - id: drake
+    colors:
+      - { char: "G", rgba: [34, 104, 64] }    # head
+      - { char: "k", rgba: [16, 16, 20] }     # eye
+      - { char: "Y", rgba: [232, 196, 48] }   # bill
+      - { char: "W", rgba: [244, 244, 236] }  # collar
+      - { char: "B", rgba: [126, 72, 44] }    # chest
+      - { char: "b", rgba: [112, 100, 92] }   # wing
+      - { char: "l", rgba: [184, 180, 170] }  # body
+      - { char: "t", rgba: [30, 30, 36] }     # tail
+      - { char: "w", rgba: [255, 255, 255, 0.55] }  # wake
+  - id: hen
+    _palette: drake
+    colors:
+      - { char: "G", rgba: [118, 84, 52] }
+      - { char: "Y", rgba: [206, 124, 46] }
+      - { char: "W", rgba: [150, 112, 72] }
+      - { char: "B", rgba: [146, 104, 66] }
+      - { char: "b", rgba: [104, 76, 50] }
+      - { char: "l", rgba: [168, 132, 90] }
+      - { char: "t", rgba: [86, 64, 44] }
+  - id: duckling
+    colors:
+      - { char: "y", rgba: [246, 214, 84] }
+      - { char: "Y", rgba: [206, 164, 52] }
+      - { char: "k", rgba: [16, 16, 20] }
+      - { char: "o", rgba: [232, 134, 40] }
+      - { char: "w", rgba: [255, 255, 255, 0.55] }
+  - id: fox
+    colors:
+      - { char: "o", rgba: [214, 106, 40] }   # fur
+      - { char: "O", rgba: [150, 64, 28] }    # fur, shadow
+      - { char: "w", rgba: [242, 234, 222] }  # chest, tail tip
+      - { char: "k", rgba: [32, 24, 24] }     # legs, eye, nose
+      - { char: "r", rgba: [255, 255, 255, 0.5] }  # ripple where it laps
+
+  # ---- Light ----------------------------------------------------------------
+  # Overlay on the land: one translucent pixel, one palette per step.
+  - id: light
+    colors:
+      - { char: "s", rgba: [0, 0, 0, 0] }
+  - id: light-00
+    _palette: light
+    colors:
+      - { char: "s", rgba: [20, 18, 64, 0.35] }
+  - id: light-01
+    _palette: light
+    colors:
+      - { char: "s", rgba: [79, 51, 78, 0.29] }
+  - id: light-02
+    _palette: light
+    colors:
+      - { char: "s", rgba: [138, 84, 92, 0.22] }
+  - id: light-03
+    _palette: light
+    colors:
+      - { char: "s", rgba: [196, 117, 106, 0.16] }
+  - id: light-04
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 150, 120, 0.1] }
+  - id: light-05
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 150, 120, 0.08] }
+  - id: light-06
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 150, 120, 0.07] }
+  - id: light-07
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 150, 120, 0.05] }
+  - id: light-08
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 150, 120, 0.03] }
+  - id: light-09
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 150, 120, 0.02] }
+  - id: light-10
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 150, 120, 0.0] }
+  - id: light-11
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 147, 114, 0.0] }
+  - id: light-12
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 144, 109, 0.0] }
+  - id: light-13
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 141, 103, 0.0] }
+  - id: light-14
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 139, 97, 0.0] }
+  - id: light-15
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 136, 91, 0.0] }
+  - id: light-16
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 133, 86, 0.0] }
+  - id: light-17
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 130, 80, 0.0] }
+  - id: light-18
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 127, 74, 0.0] }
+  - id: light-19
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 124, 69, 0.0] }
+  - id: light-20
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 121, 63, 0.0] }
+  - id: light-21
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 119, 57, 0.0] }
+  - id: light-22
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 116, 51, 0.0] }
+  - id: light-23
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 113, 46, 0.0] }
+  - id: light-24
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 110, 40, 0.0] }
+  - id: light-25
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 110, 40, 0.03] }
+  - id: light-26
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 110, 40, 0.06] }
+  - id: light-27
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 110, 40, 0.09] }
+  - id: light-28
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 110, 40, 0.12] }
+  - id: light-29
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 110, 40, 0.15] }
+  - id: light-30
+    _palette: light
+    colors:
+      - { char: "s", rgba: [255, 110, 40, 0.18] }
+  - id: light-31
+    _palette: light
+    colors:
+      - { char: "s", rgba: [216, 95, 44, 0.21] }
+  - id: light-32
+    _palette: light
+    colors:
+      - { char: "s", rgba: [177, 79, 48, 0.24] }
+  - id: light-33
+    _palette: light
+    colors:
+      - { char: "s", rgba: [138, 64, 52, 0.27] }
+  - id: light-34
+    _palette: light
+    colors:
+      - { char: "s", rgba: [98, 49, 56, 0.29] }
+  - id: light-35
+    _palette: light
+    colors:
+      - { char: "s", rgba: [59, 33, 60, 0.32] }
+  - id: light-36
+    _palette: light
+    colors:
+      - { char: "s", rgba: [20, 18, 64, 0.35] }
+  - id: light-37
+    _palette: light
+    colors:
+      - { char: "s", rgba: [19, 18, 62, 0.38] }
+  - id: light-38
+    _palette: light
+    colors:
+      - { char: "s", rgba: [18, 17, 61, 0.42] }
+  - id: light-39
+    _palette: light
+    colors:
+      - { char: "s", rgba: [16, 16, 60, 0.45] }
+  - id: light-40
+    _palette: light
+    colors:
+      - { char: "s", rgba: [15, 16, 58, 0.48] }
+  - id: light-41
+    _palette: light
+    colors:
+      - { char: "s", rgba: [14, 16, 56, 0.52] }
+  - id: light-42
+    _palette: light
+    colors:
+      - { char: "s", rgba: [12, 15, 55, 0.55] }
+  - id: light-43
+    _palette: light
+    colors:
+      - { char: "s", rgba: [11, 14, 54, 0.59] }
+  - id: light-44
+    _palette: light
+    colors:
+      - { char: "s", rgba: [10, 14, 52, 0.62] }
+  - id: light-45
+    _palette: light
+    colors:
+      - { char: "s", rgba: [12, 15, 54, 0.57] }
+  - id: light-46
+    _palette: light
+    colors:
+      - { char: "s", rgba: [13, 15, 56, 0.53] }
+  - id: light-47
+    _palette: light
+    colors:
+      - { char: "s", rgba: [15, 16, 58, 0.48] }
+  - id: light-48
+    _palette: light
+    colors:
+      - { char: "s", rgba: [17, 17, 60, 0.44] }
+  - id: light-49
+    _palette: light
+    colors:
+      - { char: "s", rgba: [18, 17, 62, 0.39] }
+
+sprites:
+  # ---- Sky ------------------------------------------------------------------
+  # 1x13: one pixel per band, scaled to 256x104 (8 px bands).
+  - id: sky
+    _palette: sky
+    lines: ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"]
+  - { id: sky-00, _sprite: sky, _palette: sky-00 }
+  - { id: sky-01, _sprite: sky, _palette: sky-01 }
+  - { id: sky-02, _sprite: sky, _palette: sky-02 }
+  - { id: sky-03, _sprite: sky, _palette: sky-03 }
+  - { id: sky-04, _sprite: sky, _palette: sky-04 }
+  - { id: sky-05, _sprite: sky, _palette: sky-05 }
+  - { id: sky-06, _sprite: sky, _palette: sky-06 }
+  - { id: sky-07, _sprite: sky, _palette: sky-07 }
+  - { id: sky-08, _sprite: sky, _palette: sky-08 }
+  - { id: sky-09, _sprite: sky, _palette: sky-09 }
+  - { id: sky-10, _sprite: sky, _palette: sky-10 }
+  - { id: sky-11, _sprite: sky, _palette: sky-11 }
+  - { id: sky-12, _sprite: sky, _palette: sky-12 }
+  - { id: sky-13, _sprite: sky, _palette: sky-13 }
+  - { id: sky-14, _sprite: sky, _palette: sky-14 }
+  - { id: sky-15, _sprite: sky, _palette: sky-15 }
+  - { id: sky-16, _sprite: sky, _palette: sky-16 }
+  - { id: sky-17, _sprite: sky, _palette: sky-17 }
+  - { id: sky-18, _sprite: sky, _palette: sky-18 }
+  - { id: sky-19, _sprite: sky, _palette: sky-19 }
+  - { id: sky-20, _sprite: sky, _palette: sky-20 }
+  - { id: sky-21, _sprite: sky, _palette: sky-21 }
+  - { id: sky-22, _sprite: sky, _palette: sky-22 }
+  - { id: sky-23, _sprite: sky, _palette: sky-23 }
+  - { id: sky-24, _sprite: sky, _palette: sky-24 }
+  - { id: sky-25, _sprite: sky, _palette: sky-25 }
+  - { id: sky-26, _sprite: sky, _palette: sky-26 }
+  - { id: sky-27, _sprite: sky, _palette: sky-27 }
+  - { id: sky-28, _sprite: sky, _palette: sky-28 }
+  - { id: sky-29, _sprite: sky, _palette: sky-29 }
+  - { id: sky-30, _sprite: sky, _palette: sky-30 }
+  - { id: sky-31, _sprite: sky, _palette: sky-31 }
+  - { id: sky-32, _sprite: sky, _palette: sky-32 }
+  - { id: sky-33, _sprite: sky, _palette: sky-33 }
+  - { id: sky-34, _sprite: sky, _palette: sky-34 }
+  - { id: sky-35, _sprite: sky, _palette: sky-35 }
+  # 32x24 tile of stars; the second frame swaps a few bright and dim ones.
+  - id: stars-a
+    _palette: stars
+    lines:
+      - "................................"
+      - "...*............................"
+      - "......................+........."
+      - "................................"
+      - "................................"
+      - "...........+...................."
+      - "...........................*...."
+      - "................................"
+      - "................................"
+      - ".................*.............."
+      - "................................"
+      - "..+............................."
+      - "................................"
+      - "................................"
+      - "...........................+...."
+      - "................................"
+      - "........*......................."
+      - "................................"
+      - "................................"
+      - "....................+..........."
+      - "................................"
+      - "................................"
+      - "..............................+."
+      - "................................"
+  - id: stars-b
+    _sprite: stars-a
+    overrideLines:
+      "1": "...+............................"
+      "9": ".................+.............."
+      "14": "...........................*...."
+  - id: moon
+    _palette: moon
+    lines:
+      - "....mmmm...."
+      - "..mmMMMMmm.."
+      - ".mMMMMMMMMm."
+      - ".mMMcMMMMMm."
+      - "mMMcccMMMMMm"
+      - "mMMMcMMMMcMm"
+      - "mMMMMMMMccMm"
+      - "mMMMMMMMMMMm"
+      - ".mMMMMcMMMm."
+      - ".mMMMMMMMMm."
+      - "..mmMMMMmm.."
+      - "....mmmm...."
+  - { id: sun, _sprite: moon, _palette: sun }
+  # Moonlight on the water, 12x16, stretched to 12x32.
+  - id: glint
+    _palette: moon-glint
+    lines:
+      - "..MMMMMMMM.."
+      - "............"
+      - "...mmmmmm..."
+      - "....MMMM...."
+      - "............"
+      - ".mmmm..mmm.."
+      - "............"
+      - "....MMMMM..."
+      - "............"
+      - "..mm...mm..."
+      - "............"
+      - ".....MMM...."
+      - "............"
+      - "...m....m..."
+      - "............"
+      - ".....m......"
+
+  # ---- Horizon --------------------------------------------------------------
+  - id: hill
+    _palette: hills
+    lines:
+      - "..........HHhh.................................................."
+      - "......HHHHHhhhhhh..............................HHhh............."
+      - "....HHHHHhhhhhhhhhh.........................HHHHhhhhhh.........."
+      - "..HHHHHhhhhhhhhhhhhhh....................HHHHHhhhhhhhhhhh......."
+      - "HHHHHhhhhhhhhhhhhhhhhhh..............HHHHHhhhhhhhhhhhhhhhhh....."
+      - "HHHhhhhhhhhhhhhhhhhhhhhhh.........HHHHhhhhhhhhhhhhhhhhhhhhhhhh.H"
+      - "Hhhhhhhhhhhhhhhhhhhhhhhhhhhh..HHHHHhhhhhhhhhhhhhhhhhhhhhhhhhhhhH"
+      - "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhHHHhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+      - "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+      - "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+      - "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+      - "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"
+  - id: pines
+    _palette: hills
+    lines:
+      - "...t............"
+      - "...t........t..."
+      - "..ttt.......t..."
+      - "..tTt......ttt.."
+      - ".ttttt.....tTt.."
+      - "..tTt.....ttttt."
+      - ".ttTtt.....tTt.."
+      - "ttttTtt...tttTt."
+      - ".ttTtt...ttttTtt"
+      - "tttTtttt.ttTtttt"
+      - "TTTTTTTTTTTTTTTT"
+      - "TTTTTTTTTTTTTTTT"
+  - { id: hill-00, _sprite: hill, _palette: hills-00 }
+  - { id: pines-00, _sprite: pines, _palette: hills-00 }
+  - { id: hill-01, _sprite: hill, _palette: hills-01 }
+  - { id: pines-01, _sprite: pines, _palette: hills-01 }
+  - { id: hill-02, _sprite: hill, _palette: hills-02 }
+  - { id: pines-02, _sprite: pines, _palette: hills-02 }
+  - { id: hill-03, _sprite: hill, _palette: hills-03 }
+  - { id: pines-03, _sprite: pines, _palette: hills-03 }
+  - { id: hill-04, _sprite: hill, _palette: hills-04 }
+  - { id: pines-04, _sprite: pines, _palette: hills-04 }
+  - { id: hill-05, _sprite: hill, _palette: hills-05 }
+  - { id: pines-05, _sprite: pines, _palette: hills-05 }
+  - { id: hill-06, _sprite: hill, _palette: hills-06 }
+  - { id: pines-06, _sprite: pines, _palette: hills-06 }
+  - { id: hill-07, _sprite: hill, _palette: hills-07 }
+  - { id: pines-07, _sprite: pines, _palette: hills-07 }
+  - { id: hill-08, _sprite: hill, _palette: hills-08 }
+  - { id: pines-08, _sprite: pines, _palette: hills-08 }
+  - { id: hill-09, _sprite: hill, _palette: hills-09 }
+  - { id: pines-09, _sprite: pines, _palette: hills-09 }
+  - { id: hill-10, _sprite: hill, _palette: hills-10 }
+  - { id: pines-10, _sprite: pines, _palette: hills-10 }
+  - { id: hill-11, _sprite: hill, _palette: hills-11 }
+  - { id: pines-11, _sprite: pines, _palette: hills-11 }
+  - { id: hill-12, _sprite: hill, _palette: hills-12 }
+  - { id: pines-12, _sprite: pines, _palette: hills-12 }
+  - { id: hill-13, _sprite: hill, _palette: hills-13 }
+  - { id: pines-13, _sprite: pines, _palette: hills-13 }
+  - { id: hill-14, _sprite: hill, _palette: hills-14 }
+  - { id: pines-14, _sprite: pines, _palette: hills-14 }
+  - { id: hill-15, _sprite: hill, _palette: hills-15 }
+  - { id: pines-15, _sprite: pines, _palette: hills-15 }
+  - { id: hill-16, _sprite: hill, _palette: hills-16 }
+  - { id: pines-16, _sprite: pines, _palette: hills-16 }
+  - { id: hill-17, _sprite: hill, _palette: hills-17 }
+  - { id: pines-17, _sprite: pines, _palette: hills-17 }
+  - { id: hill-18, _sprite: hill, _palette: hills-18 }
+  - { id: pines-18, _sprite: pines, _palette: hills-18 }
+  - { id: hill-19, _sprite: hill, _palette: hills-19 }
+  - { id: pines-19, _sprite: pines, _palette: hills-19 }
+  - { id: hill-20, _sprite: hill, _palette: hills-20 }
+  - { id: pines-20, _sprite: pines, _palette: hills-20 }
+  - { id: hill-21, _sprite: hill, _palette: hills-21 }
+  - { id: pines-21, _sprite: pines, _palette: hills-21 }
+  - { id: hill-22, _sprite: hill, _palette: hills-22 }
+  - { id: pines-22, _sprite: pines, _palette: hills-22 }
+  - { id: hill-23, _sprite: hill, _palette: hills-23 }
+  - { id: pines-23, _sprite: pines, _palette: hills-23 }
+  - { id: hill-24, _sprite: hill, _palette: hills-24 }
+  - { id: pines-24, _sprite: pines, _palette: hills-24 }
+  - { id: hill-25, _sprite: hill, _palette: hills-25 }
+  - { id: pines-25, _sprite: pines, _palette: hills-25 }
+  - { id: hill-26, _sprite: hill, _palette: hills-26 }
+  - { id: pines-26, _sprite: pines, _palette: hills-26 }
+  - { id: hill-27, _sprite: hill, _palette: hills-27 }
+  - { id: pines-27, _sprite: pines, _palette: hills-27 }
+  - { id: hill-28, _sprite: hill, _palette: hills-28 }
+  - { id: pines-28, _sprite: pines, _palette: hills-28 }
+  - { id: hill-29, _sprite: hill, _palette: hills-29 }
+  - { id: pines-29, _sprite: pines, _palette: hills-29 }
+  - { id: hill-30, _sprite: hill, _palette: hills-30 }
+  - { id: pines-30, _sprite: pines, _palette: hills-30 }
+  - { id: hill-31, _sprite: hill, _palette: hills-31 }
+  - { id: pines-31, _sprite: pines, _palette: hills-31 }
+  # ---- Land and pond --------------------------------------------------------
+  - id: grass
+    _palette: land
+    lines: ["g"]
+  - id: blades
+    _palette: land
+    lines:
+      - "........"
+      - "..d....."
+      - ".d.d...."
+      - "........"
+      - "......l."
+      - ".....l.l"
+      - "........"
+      - "........"
+  - id: shore
+    _palette: land
+    lines: ["s"]
+  # Top-left corner of the pond: grass outside a quarter ellipse.
+  - id: corner
+    _palette: land
+    lines:
+      - "gggggggggggggggggsssssss........"
+      - "ggggggggggggggssss.............."
+      - "gggggggggggssss................."
+      - "gggggggggsss...................."
+      - "gggggggsss......................"
+      - "gggggsss........................"
+      - "ggggss.........................."
+      - "gggss..........................."
+      - "ggss............................"
+      - "gss............................."
+      - "ss.............................."
+      - "s..............................."
+      - "s..............................."
+      - "................................"
+      - "................................"
+      - "................................"
+  - id: reeds
+    _palette: land
+    lines:
+      - "...c....."
+      - "...c...c."
+      - "..cc...c."
+      - "..cc..cc."
+      - "..cc..cc."
+      - "..r...cc."
+      - "r.r...r.."
+      - "r.r..r..r"
+      - ".rr..r.r."
+      - ".r.r.r.r."
+      - ".r.r.rr.."
+      - "..rr.r..."
+      - "R.rrrr.R."
+      - ".RrrrrrR."
+      - "..RrrrR.."
+      - "...RRR..."
+  - id: stone
+    _palette: land
+    lines:
+      - "..pp.."
+      - ".pPPp."
+      - "pppPpp"
+      - ".qqqq."
+  # 1x6: one pixel per band, scaled to 200x84.
+  - id: water
+    _palette: water
+    lines: ["1", "2", "3", "4", "5", "6"]
+  - id: ripples
+    _palette: water
+    lines:
+      - "..rrr..................."
+      - "........................"
+      - "..............RRR......."
+      - "........................"
+      - "........rr.............."
+      - "........................"
+      - "RR.................rrr.."
+      - "........................"
+  - id: lily
+    _palette: water
+    lines:
+      - "..ppp.."
+      - "pPpp.pp"
+      - ".pppp.."
+  - id: lily-flower
+    _sprite: lily
+    overrideLines:
+      "0": "..fFf.."
+
+  # ---- Ducks: drake 12x8, hen = drake recolored, ducklings 6x5 ------------
+  - id: drake-a
+    _palette: drake
+    lines:
+      - "........GG.."
+      - ".......GkGYY"
+      - ".......GGG.."
+      - "........W..."
+      - "tt.bbbbbBB.."
+      - ".tlllllllBB."
+      - "..lllllllll."
+      - "w..w.....ww."
+  - id: drake-b             # paddling: the wake moves
+    _sprite: drake-a
+    overrideLines:
+      "7": ".w..w...w..w"
+  - { id: hen-a, _sprite: drake-a, _palette: hen }
+  - { id: hen-b, _sprite: drake-b, _palette: hen }
+  - id: duckling-a
+    _palette: duckling
+    lines:
+      - "...yy."
+      - "...yko"
+      - "Yyyyy."
+      - ".yyyY."
+      - "w..w.."
+  - id: duckling-b
+    _sprite: duckling-a
+    overrideLines:
+      "4": ".w..w."
+
+  # ---- Fox: 24x12, facing left ----------------------------------------------
+  - id: fox-walk-a
+    _palette: fox
+    lines:
+      - "..O.O..................."
+      - "..OoO..................."
+      - ".ooooo..............Ooo."
+      - "kookoo.............Ooooo"
+      - ".wwoooo...........Ooo.ww"
+      - "..wwoooooooooooooOoo..ww"
+      - "...woooooooooooooooo...."
+      - "....wwoooooooooooO......"
+      - ".....wwwwwoooooOO......."
+      - ".....kO..kO...kO..kO...."
+      - ".....k...k....k...k....."
+      - ".....kk..kk...kk..kk...."
+  - id: fox-walk-b          # the other step: only the legs change
+    _sprite: fox-walk-a
+    overrideLines:
+      "9": "......kO.kO....kO.kO...."
+      "10": "......k..k.....k..k....."
+      "11": ".....kk...kk..kk...kk..."
+  - id: fox-drink-a         # head lowered to the water
+    _sprite: fox-walk-a
+    overrideLines:
+      "0": "......=================="
+      "1": "......=================="
+      "2": "......=================="
+      "3": "......=================="
+      "4": "......oo================"
+      "5": "..O.Oo=================="
+      "6": "..OoOo=================="
+      "7": ".ooooow================="
+      "8": "kookoow================="
+  # ---- Light: one translucent pixel, scaled --------------------------------
+  - id: light
+    _palette: light
+    lines: ["s"]
+  - { id: light-00, _sprite: light, _palette: light-00 }
+  - { id: light-01, _sprite: light, _palette: light-01 }
+  - { id: light-02, _sprite: light, _palette: light-02 }
+  - { id: light-03, _sprite: light, _palette: light-03 }
+  - { id: light-04, _sprite: light, _palette: light-04 }
+  - { id: light-05, _sprite: light, _palette: light-05 }
+  - { id: light-06, _sprite: light, _palette: light-06 }
+  - { id: light-07, _sprite: light, _palette: light-07 }
+  - { id: light-08, _sprite: light, _palette: light-08 }
+  - { id: light-09, _sprite: light, _palette: light-09 }
+  - { id: light-10, _sprite: light, _palette: light-10 }
+  - { id: light-11, _sprite: light, _palette: light-11 }
+  - { id: light-12, _sprite: light, _palette: light-12 }
+  - { id: light-13, _sprite: light, _palette: light-13 }
+  - { id: light-14, _sprite: light, _palette: light-14 }
+  - { id: light-15, _sprite: light, _palette: light-15 }
+  - { id: light-16, _sprite: light, _palette: light-16 }
+  - { id: light-17, _sprite: light, _palette: light-17 }
+  - { id: light-18, _sprite: light, _palette: light-18 }
+  - { id: light-19, _sprite: light, _palette: light-19 }
+  - { id: light-20, _sprite: light, _palette: light-20 }
+  - { id: light-21, _sprite: light, _palette: light-21 }
+  - { id: light-22, _sprite: light, _palette: light-22 }
+  - { id: light-23, _sprite: light, _palette: light-23 }
+  - { id: light-24, _sprite: light, _palette: light-24 }
+  - { id: light-25, _sprite: light, _palette: light-25 }
+  - { id: light-26, _sprite: light, _palette: light-26 }
+  - { id: light-27, _sprite: light, _palette: light-27 }
+  - { id: light-28, _sprite: light, _palette: light-28 }
+  - { id: light-29, _sprite: light, _palette: light-29 }
+  - { id: light-30, _sprite: light, _palette: light-30 }
+  - { id: light-31, _sprite: light, _palette: light-31 }
+  - { id: light-32, _sprite: light, _palette: light-32 }
+  - { id: light-33, _sprite: light, _palette: light-33 }
+  - { id: light-34, _sprite: light, _palette: light-34 }
+  - { id: light-35, _sprite: light, _palette: light-35 }
+  - { id: light-36, _sprite: light, _palette: light-36 }
+  - { id: light-37, _sprite: light, _palette: light-37 }
+  - { id: light-38, _sprite: light, _palette: light-38 }
+  - { id: light-39, _sprite: light, _palette: light-39 }
+  - { id: light-40, _sprite: light, _palette: light-40 }
+  - { id: light-41, _sprite: light, _palette: light-41 }
+  - { id: light-42, _sprite: light, _palette: light-42 }
+  - { id: light-43, _sprite: light, _palette: light-43 }
+  - { id: light-44, _sprite: light, _palette: light-44 }
+  - { id: light-45, _sprite: light, _palette: light-45 }
+  - { id: light-46, _sprite: light, _palette: light-46 }
+  - { id: light-47, _sprite: light, _palette: light-47 }
+  - { id: light-48, _sprite: light, _palette: light-48 }
+  - { id: light-49, _sprite: light, _palette: light-49 }
+
+  - id: fox-drink-b         # lapping: ripples under the nose
+    _sprite: fox-drink-a
+    overrideLines:
+      "9": "r.r..==================="
+      "10": ".r...==================="
+
+flipbooks:
+  # ---- The light of the day: 32 s each, in step with the sequence ---------
+  - id: sky
+    width: 256
+    height: 104
+    fps: 8
+    frames:
+      - { _sprite: sky-00, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-01, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-02, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-03, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-04, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-05, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-06, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-07, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-08, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-09, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-10, coordinates: [0, 0], duration: 60, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-11, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-12, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-13, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-14, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-15, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-16, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-17, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-18, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-19, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-20, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-21, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-22, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-23, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-24, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-25, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-26, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-27, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-28, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-29, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-30, coordinates: [0, 0], duration: 60, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-31, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-32, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-33, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-34, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+      - { _sprite: sky-35, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 104 }] }
+  - id: hill
+    width: 256
+    height: 12
+    fps: 8
+    frames:
+      - { _sprite: hill-00, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-01, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-02, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-03, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-04, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-05, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-06, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-07, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-08, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-09, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-10, coordinates: [0, 0], duration: 76, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-11, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-12, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-13, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-14, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-15, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-16, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-17, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-18, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-19, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-20, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-21, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-22, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-23, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-24, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-25, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-26, coordinates: [0, 0], duration: 60, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-27, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-28, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-29, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-30, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: hill-31, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+  - id: pines
+    width: 256
+    height: 12
+    fps: 8
+    frames:
+      - { _sprite: pines-00, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-01, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-02, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-03, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-04, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-05, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-06, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-07, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-08, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-09, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-10, coordinates: [0, 0], duration: 76, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-11, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-12, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-13, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-14, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-15, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-16, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-17, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-18, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-19, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-20, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-21, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-22, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-23, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-24, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-25, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-26, coordinates: [0, 0], duration: 60, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-27, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-28, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-29, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-30, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+      - { _sprite: pines-31, coordinates: [0, 0], duration: 4, transforms: [{ kind: tile, width: 256, height: 12 }] }
+  - id: light
+    width: 256
+    height: 156
+    fps: 8
+    frames:
+      - { _sprite: light-00, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-01, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-02, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-03, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-04, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-05, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-06, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-07, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-08, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-09, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-10, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-11, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-12, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-13, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-14, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-15, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-16, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-17, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-18, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-19, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-20, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-21, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-22, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-23, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-24, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-25, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-26, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-27, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-28, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-29, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-30, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-31, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-32, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-33, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-34, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-35, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-36, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-37, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-38, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-39, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-40, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-41, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-42, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-43, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-44, coordinates: [0, 0], duration: 60, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-45, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-46, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-47, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-48, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+      - { _sprite: light-49, coordinates: [0, 0], duration: 4, transforms: [{ kind: scale, width: 256, height: 156 }] }
+  - id: ripples
+    width: 200
+    height: 84
+    fps: 2
+    frames:
+      - _sprite: ripples
+        coordinates: [0, 0]
+        duration: 1
+        transforms: [{ kind: tile, width: 200, height: 84 }]
+      - _sprite: ripples
+        coordinates: [0, 0]
+        duration: 1
+        transforms:
+          - { kind: flip, axis: x }
+          - { kind: tile, width: 200, height: 84 }
+  - id: twinkle
+    width: 256
+    height: 104
+    fps: 2
+    frames:
+      - _sprite: stars-a
+        coordinates: [0, 0]
+        duration: 3
+        transforms: [{ kind: tile, width: 256, height: 104 }]
+      - _sprite: stars-b
+        coordinates: [0, 0]
+        duration: 1
+        transforms: [{ kind: tile, width: 256, height: 104 }]
+  - id: glint
+    width: 12
+    height: 32
+    fps: 4
+    frames:
+      - _sprite: glint
+        coordinates: [0, 0]
+        duration: 1
+        transforms: [{ kind: scale, width: 12, height: 32 }]
+      - _sprite: glint
+        coordinates: [0, 0]
+        duration: 1
+        transforms:
+          - { kind: flip, axis: x }
+          - { kind: scale, width: 12, height: 32 }
+  - id: drake
+    width: 12
+    height: 8
+    fps: 4
+    frames:
+      - { _sprite: drake-a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: drake-b, coordinates: [0, 0], duration: 1 }
+  - id: hen
+    width: 12
+    height: 8
+    fps: 4
+    frames:
+      - { _sprite: hen-a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: hen-b, coordinates: [0, 0], duration: 1 }
+  - id: duckling
+    width: 6
+    height: 5
+    fps: 4
+    frames:
+      - { _sprite: duckling-a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: duckling-b, coordinates: [0, 0], duration: 1 }
+  - id: fox-walk
+    width: 24
+    height: 12
+    fps: 4
+    frames:
+      - { _sprite: fox-walk-a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: fox-walk-b, coordinates: [0, 0], duration: 1 }
+  - id: fox-drink
+    width: 24
+    height: 12
+    fps: 2
+    frames:
+      - { _sprite: fox-drink-a, coordinates: [0, 0], duration: 1 }
+      - { _sprite: fox-drink-b, coordinates: [0, 0], duration: 1 }
+
+panels:
+  # ---- Sky, 256x104 -------------------------------------------------------
+  - id: sky
+    width: 256
+    height: 104
+    elements:
+      - { _flipbook: sky, coordinates: [0, 0] }
+  - id: stars
+    width: 256
+    height: 104
+    elements:
+      - { _flipbook: twinkle, coordinates: [0, 0] }
+  - id: sun
+    width: 12
+    height: 12
+    elements:
+      - { _sprite: sun, coordinates: [0, 0] }
+  - id: moon
+    width: 12
+    height: 12
+    elements:
+      - { _sprite: moon, coordinates: [0, 0] }
+  - id: moonlight
+    width: 12
+    height: 32
+    elements:
+      - { _flipbook: glint, coordinates: [0, 0] }
+
+  # ---- Horizon, 256x24 at y 80 ---------------------------------------------
+  - id: hills
+    width: 256
+    height: 24
+    elements:
+      - { _flipbook: hill, coordinates: [0, 0] }
+      - { _flipbook: pines, coordinates: [0, 12] }
+
+  # ---- Land, 256x156 at y 100; the pond is 200x84 at (12, 20) --------------
+  - id: land
+    width: 256
+    height: 156
+    elements:
+      - _sprite: grass
+        coordinates: [0, 0]
+        transforms: [{ kind: scale, width: 256, height: 156 }]
+      - _sprite: blades
+        coordinates: [0, 0]
+        transforms: [{ kind: tile, width: 256, height: 156 }]
+      - _sprite: water
+        coordinates: [12, 20]
+        transforms: [{ kind: scale, width: 200, height: 84 }]
+  - id: ripples
+    width: 200
+    height: 84
+    elements:
+      - { _flipbook: ripples, coordinates: [0, 0] }
+      - { _sprite: lily, coordinates: [150, 60] }
+      - { _sprite: lily-flower, coordinates: [160, 64] }
+      - { _sprite: lily, coordinates: [30, 20], transforms: [{ kind: flip, axis: x }] }
+      - { _sprite: lily-flower, coordinates: [118, 72], transforms: [{ kind: flip, axis: x }] }
+  # Banks: the corner four times, mud lines on the straight sides, reeds.
+  - id: banks
+    width: 256
+    height: 156
+    elements:
+      - { _sprite: corner, coordinates: [12, 20] }
+      - { _sprite: corner, coordinates: [180, 20], transforms: [{ kind: flip, axis: x }] }
+      - { _sprite: corner, coordinates: [12, 88], transforms: [{ kind: flip, axis: y }] }
+      - { _sprite: corner, coordinates: [180, 88], transforms: [{ kind: rotate, degrees: 180 }] }
+      - { _sprite: shore, coordinates: [29, 19], transforms: [{ kind: scale, width: 166, height: 1 }] }
+      - { _sprite: shore, coordinates: [29, 104], transforms: [{ kind: scale, width: 166, height: 1 }] }
+      - { _sprite: shore, coordinates: [11, 30], transforms: [{ kind: scale, width: 1, height: 64 }] }
+      - { _sprite: shore, coordinates: [212, 30], transforms: [{ kind: scale, width: 1, height: 64 }] }
+      # Reeds hide the ducks' nest on the left and the drake on the right.
+      - { _sprite: reeds, coordinates: [2, 38] }
+      - { _sprite: reeds, coordinates: [8, 46], transforms: [{ kind: flip, axis: x }] }
+      - { _sprite: reeds, coordinates: [0, 56] }
+      - { _sprite: reeds, coordinates: [9, 64], transforms: [{ kind: flip, axis: x }] }
+      - { _sprite: reeds, coordinates: [205, 22] }
+      - { _sprite: reeds, coordinates: [211, 30], transforms: [{ kind: flip, axis: x }] }
+      - { _sprite: reeds, coordinates: [60, 100], transforms: [{ kind: flip, axis: x }] }
+      - { _sprite: reeds, coordinates: [68, 104] }
+      - { _sprite: stone, coordinates: [40, 112] }
+      - { _sprite: stone, coordinates: [48, 114], transforms: [{ kind: flip, axis: x }] }
+      - { _sprite: stone, coordinates: [226, 112] }
+      - { _sprite: stone, coordinates: [150, 120], transforms: [{ kind: flip, axis: x }] }
+      - { _sprite: stone, coordinates: [224, 64] }
+
+  # ---- Animals --------------------------------------------------------------
+  # The pond, 200x84: the drake on the far lane, the hen and her ducklings
+  # leave the reeds on the left, turn and come back.
+  - id: ducks
+    width: 200
+    height: 84
+    elements:
+      - id: drake
+        _flipbook: drake
+        coordinates: [200, 18]
+        transforms: [{ kind: flip, axis: x }]   # starts facing left
+      - { id: hen, _flipbook: hen, coordinates: [2, 40] }
+      - { id: duckling1, _flipbook: duckling, coordinates: [-6, 43] }
+      - { id: duckling2, _flipbook: duckling, coordinates: [-14, 43] }
+      - { id: duckling3, _flipbook: duckling, coordinates: [-22, 43] }
+  # The whole picture: the fox comes from the right edge to the bank.
+  - id: fox
+    width: 256
+    height: 256
+    elements:
+      - { id: walk, _flipbook: fox-walk, coordinates: [258, 145] }
+      - { id: drink, _flipbook: fox-drink, coordinates: [206, 145], visible: false }
+
+  # ---- Light, 256x156 at y 100 ----------------------------------------------
+  - id: light
+    width: 256
+    height: 156
+    elements:
+      - { _flipbook: light, coordinates: [0, 0] }
+
+timelines:
+  # Same clock and length as the sequence (8 fps, 256 = 32 s), so they stay
+  # in step with the day.
+  - id: ducks
+    _panel: ducks
+    fps: 8
+    duration: 256
+    transitions:
+      # Drake: in from the right, turn, back out.
+      - { kind: moveTo, _element: drake, start: 24, duration: 80, coordinates: [120, 18] }
+      - { kind: appendTransforms, _element: drake, at: 104, transforms: [{ kind: flip, axis: x }] }
+      - { kind: moveTo, _element: drake, start: 104, duration: 80, coordinates: [200, 18] }
+      # Hen: out to the right, a U-turn, back into the reeds.
+      - { kind: moveTo, _element: hen, start: 16, duration: 64, coordinates: [66, 40] }
+      - { kind: appendTransforms, _element: hen, at: 80, transforms: [{ kind: flip, axis: x }] }
+      - { kind: moveTo, _element: hen, start: 80, duration: 8, coordinates: [62, 50] }
+      - { kind: moveTo, _element: hen, start: 88, duration: 76, coordinates: [-14, 50] }
+      # Ducklings: the same path, each 8 frame-units later.
+      - { kind: moveTo, _element: duckling1, start: 16, duration: 72, coordinates: [66, 43] }
+      - { kind: appendTransforms, _element: duckling1, at: 88, transforms: [{ kind: flip, axis: x }] }
+      - { kind: moveTo, _element: duckling1, start: 88, duration: 8, coordinates: [62, 53] }
+      - { kind: moveTo, _element: duckling1, start: 96, duration: 76, coordinates: [-14, 53] }
+      - { kind: moveTo, _element: duckling2, start: 16, duration: 80, coordinates: [66, 43] }
+      - { kind: appendTransforms, _element: duckling2, at: 96, transforms: [{ kind: flip, axis: x }] }
+      - { kind: moveTo, _element: duckling2, start: 96, duration: 8, coordinates: [62, 53] }
+      - { kind: moveTo, _element: duckling2, start: 104, duration: 76, coordinates: [-14, 53] }
+      - { kind: moveTo, _element: duckling3, start: 16, duration: 88, coordinates: [66, 43] }
+      - { kind: appendTransforms, _element: duckling3, at: 104, transforms: [{ kind: flip, axis: x }] }
+      - { kind: moveTo, _element: duckling3, start: 104, duration: 8, coordinates: [62, 53] }
+      - { kind: moveTo, _element: duckling3, start: 112, duration: 76, coordinates: [-14, 53] }
+  - id: fox
+    _panel: fox
+    fps: 8
+    duration: 256
+    transitions:
+      - { kind: moveTo, _element: walk, start: 128, duration: 52, coordinates: [206, 145] }
+      - { kind: setVisible, _element: walk, at: 180, value: false }
+      - { kind: setVisible, _element: drink, at: 180, value: true }
+      - { kind: setVisible, _element: drink, at: 208, value: false }
+      - { kind: setVisible, _element: walk, at: 208, value: true }
+      - { kind: appendTransforms, _element: walk, at: 208, transforms: [{ kind: flip, axis: x }] }
+      - { kind: moveTo, _element: walk, start: 208, duration: 48, coordinates: [258, 145] }
+
+scenes:
+  - id: pond
+    width: 256
+    height: 256
+    layers:
+      - { _panel: sky, coordinates: [0, 0] }
+      - { id: stars, _panel: stars, coordinates: [0, 0], zIndex: 2, visible: false }
+      - { id: sun, _panel: sun, coordinates: [40, 100], zIndex: 3 }
+      - { id: moon, _panel: moon, coordinates: [36, 100], zIndex: 3, visible: false }
+      - { _panel: hills, coordinates: [0, 80], zIndex: 4 }
+      - { _panel: land, coordinates: [0, 100], zIndex: 5 }
+      - { _panel: ripples, coordinates: [12, 120], zIndex: 6 }
+      - { id: ducks, _timeline: ducks, coordinates: [12, 120], zIndex: 7, visible: false }
+      - { _panel: banks, coordinates: [0, 100], zIndex: 8 }
+      - { _timeline: fox, coordinates: [0, 0], zIndex: 9 }
+      # Dawn, sunset and night light over the land.
+      - { _panel: light, coordinates: [0, 100], zIndex: 10 }
+      # Above the light: moonlight stays bright.
+      - { id: moonlight, _panel: moonlight, coordinates: [36, 128], zIndex: 14, visible: false }
+
+sequences:
+  - id: day-cycle
+    _scene: pond
+    fps: 8
+    duration: 256       # 32 s
+    actions:
+      # Sun: rises behind the hills, crosses the sky, sets on the right.
+      - { kind: moveTo, _layer: sun, start: 0, duration: 24, coordinates: [60, 56] }
+      - { kind: moveTo, _layer: sun, start: 24, duration: 40, coordinates: [122, 14] }
+      - { kind: moveTo, _layer: sun, start: 64, duration: 40, coordinates: [186, 56] }
+      - { kind: moveTo, _layer: sun, start: 104, duration: 32, coordinates: [206, 100] }
+      - { kind: setVisible, _layer: ducks, at: 8, value: true }
+      # Night: stars come out, the moon rises, moonlight follows it.
+      - { kind: setVisible, _layer: stars, at: 168, value: true }
+      # The moon rises behind the hills on the left and sets on the right
+      # before dawn.
+      - { kind: setVisible, _layer: moon, at: 160, value: true }
+      - { kind: moveTo, _layer: moon, start: 160, duration: 48, coordinates: [92, 26] }
+      - { kind: moveTo, _layer: moon, start: 208, duration: 48, coordinates: [160, 100] }
+      - { kind: setVisible, _layer: ducks, at: 192, value: false }
+      # Moonlight while the moon is above the hills.
+      - { kind: setVisible, _layer: moonlight, at: 184, value: true }
+      - { kind: setVisible, _layer: moonlight, at: 236, value: false }
+      - { kind: moveTo, _layer: moonlight, start: 160, duration: 48, coordinates: [92, 128] }
+      - { kind: moveTo, _layer: moonlight, start: 208, duration: 48, coordinates: [160, 128] }
+      # Pre-dawn: the stars fade with the night.
+      - { kind: setVisible, _layer: stars, at: 244, value: false }
+
+exports:
+  - /sequences/day-cycle
