@@ -486,6 +486,96 @@ fn invalid_snippets_cover_the_common_mistakes() {
     }
 }
 
+fn recipes() -> String {
+    std::fs::read_to_string(skill_dir().join("references/recipes.md")).unwrap()
+}
+
+#[test]
+fn recipes_are_suggestions_before_the_first_recipe() {
+    let text = recipes();
+    let first_section = text.find("\n## ").expect("recipes have sections");
+    assert!(
+        text[..first_section].contains("suggestions, not limits"),
+        "recipes.md must say its recipes are suggestions, not limits, before its first section"
+    );
+}
+
+/// A flipbook whose frames are one sprite and sprites derived from it that
+/// change only `_palette`, in at least two palettes.
+fn has_palette_swap_flipbook(worksheet: &serde_json::Value) -> bool {
+    let empty = Vec::new();
+    let list = |key: &str| worksheet[key].as_array().unwrap_or(&empty);
+    let sprite = |id: &str| list("sprites").iter().find(|s| s["id"] == id);
+    // The base sprite and the palette of a sprite that only swaps palettes.
+    let swap = |id: &str| -> Option<(String, String)> {
+        let s = sprite(id)?;
+        if s.get("overrideLines").is_some() {
+            return None;
+        }
+        let palette = s["_palette"].as_str()?.to_owned();
+        match s["_sprite"].as_str() {
+            Some(base) => {
+                let b = sprite(base)?;
+                (b.get("_sprite").is_none() && b.get("lines").is_some())
+                    .then(|| (base.to_owned(), palette))
+            }
+            None => s.get("lines").is_some().then(|| (id.to_owned(), palette)),
+        }
+    };
+    list("flipbooks").iter().any(|f| {
+        let frames: Option<Vec<(String, String)>> = f["frames"]
+            .as_array()
+            .unwrap_or(&empty)
+            .iter()
+            .map(|frame| swap(frame["_sprite"].as_str()?))
+            .collect();
+        let Some(frames) = frames else { return false };
+        let mut palettes: Vec<&str> = frames.iter().map(|(_, p)| p.as_str()).collect();
+        palettes.sort();
+        palettes.dedup();
+        frames.len() >= 2
+            && frames.iter().all(|(base, _)| *base == frames[0].0)
+            && palettes.len() >= 2
+    })
+}
+
+#[test]
+fn recipes_show_a_gradual_color_change() {
+    // Validation of these worksheets is checked by `worksheets_validate`.
+    let found = blocks(&recipes())
+        .iter()
+        .filter(|b| b.tag == "yaml" && b.marker == Marker::None)
+        .filter_map(|b| serde_norway::from_str::<serde_json::Value>(&b.text).ok())
+        .any(|w| has_palette_swap_flipbook(&w));
+    assert!(
+        found,
+        "recipes.md has no whole worksheet with a flipbook of palette swaps of one sprite"
+    );
+}
+
+#[test]
+fn palette_swap_flipbook_is_recognized() {
+    let worksheet = |frames: &str| -> serde_json::Value {
+        serde_norway::from_str(&format!(
+            "sprites:\n\
+             - {{ id: a, _palette: p, lines: [\"x\"] }}\n\
+             - {{ id: b, _sprite: a, _palette: q }}\n\
+             - {{ id: c, _sprite: a, _palette: q, overrideLines: {{ \"0\": \"x\" }} }}\n\
+             - {{ id: d, _palette: q, lines: [\"x\"] }}\n\
+             flipbooks:\n\
+             - id: f\n  frames: [{frames}]\n"
+        ))
+        .unwrap()
+    };
+    let frame = |id: &str| format!("{{ _sprite: {id} }}");
+    let frames = |ids: &[&str]| ids.iter().map(|i| frame(i)).collect::<Vec<_>>().join(", ");
+    assert!(has_palette_swap_flipbook(&worksheet(&frames(&["a", "b"]))));
+    // Rows changed, another base, or a single palette: not a palette swap.
+    assert!(!has_palette_swap_flipbook(&worksheet(&frames(&["a", "c"]))));
+    assert!(!has_palette_swap_flipbook(&worksheet(&frames(&["a", "d"]))));
+    assert!(!has_palette_swap_flipbook(&worksheet(&frames(&["b", "b"]))));
+}
+
 #[test]
 fn the_binary_embeds_exactly_the_skill_directory() {
     let on_disk = skill_files();

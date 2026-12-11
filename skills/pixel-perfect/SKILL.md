@@ -110,7 +110,10 @@ Resources refer to each other by `id`, through fields named after the kind:
 
 Elements and frames take `transforms`: `flip`, `rotate`, `scale`, `crop`,
 `tile`. Every resource kind and transform, with a minimal worksheet, is in
-[worksheet format](references/worksheet-format.md).
+[worksheet format](references/worksheet-format.md). Before building a
+picture, read [recipes](references/recipes.md): which primitive suits which
+goal, such as a color that changes over time (a flipbook of palette swaps)
+or animations that must stay in step.
 
 ## Rules the schema does not catch
 
@@ -218,3 +221,6 @@ Exit codes:
   transform with a minimal worksheet, and a complete example.
 - [Diagnostics](references/diagnostics.md): every error code of `validate` and
   `render`, its usual cause and the fix.
+- [Recipes](references/recipes.md): which primitive to reach for, by goal
+  (areas, variants, colors and light that change over time, animations in
+  step). Suggestions, not limits.

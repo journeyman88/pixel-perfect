@@ -779,6 +779,7 @@ fn skill_install_writes_the_whole_skill() {
     for reference in [
         "references/worksheet-format.md",
         "references/diagnostics.md",
+        "references/recipes.md",
     ] {
         assert_eq!(read(reference), skill_source(reference), "{reference}");
     }
@@ -800,7 +801,7 @@ fn skill_install_writes_the_whole_skill() {
         )),
         "{stderr}"
     );
-    assert!(stderr.contains("4 written, 0 unchanged"), "{stderr}");
+    assert!(stderr.contains("5 written, 0 unchanged"), "{stderr}");
 }
 
 #[test]
@@ -833,6 +834,7 @@ fn skill_reinstall_keeps_other_files_and_unchanged_files() {
         "SKILL.md",
         "notes.md",
         "references/diagnostics.md",
+        "references/recipes.md",
         "references/worksheet-format.md",
         "references/worksheet.schema.json",
     ] {
@@ -840,7 +842,7 @@ fn skill_reinstall_keeps_other_files_and_unchanged_files() {
     }
     let out = install();
     let stderr = String::from_utf8(out.stderr).unwrap();
-    assert!(stderr.contains("1 written, 3 unchanged"), "{stderr}");
+    assert!(stderr.contains("1 written, 4 unchanged"), "{stderr}");
     let modified = |p: &str| {
         std::fs::metadata(skill.join(p))
             .unwrap()
@@ -921,7 +923,7 @@ fn skill_install_in_json() {
     );
     assert_eq!(
         installed["extendedData"],
-        serde_json::json!({ "written": 4, "unchanged": 0 })
+        serde_json::json!({ "written": 5, "unchanged": 0 })
     );
     assert_eq!(lines[0]["extendedData"]["command"], "skill");
 }
