@@ -52,5 +52,5 @@
 - [ ] 7.1 `docs/usage.md`: the `schema` command; the `prune` command, with a warning that it deletes every image the manifest does not list, partial manifests included, the confirmation and `--force` (required in scripts and JSON mode); `--id` and `--clean` in the render options table; a cleanup section covering what is deleted, the safeguards and the `--id` limitation; `watch` inherits both options
 - [ ] 7.2 `docs/automation.md`: `clean/*`, `prune/*` and `export/unknown-id` messages, `removed` in `render/completed`, first `warn`-level message
 - [ ] 7.3 README: `schema` and `prune` in the command list
-- [ ] 7.4 `skills/pixel-perfect/SKILL.md`: `schema` and `prune --force` in the commands section (agents cannot answer the prompt), `--id` and `--clean` among the key options; `references/diagnostics.md`: an entry for `PP-00003E`
+- [ ] 7.4 `skills/pixel-perfect/SKILL.md`: `schema` in the commands section; `prune` described as run only on the user's explicit request, never planned by the agent, after asking the user to confirm (directory and what gets deleted) and then with `--force` (agents cannot answer the prompt); `--id` and `--clean` among the key options; `references/diagnostics.md`: an entry for `PP-00003E`
 - [ ] 7.5 Test (`tests/skill.rs`): the existing consistency checks pass, so the new command lines parse and the new codes are explained

@@ -26,7 +26,16 @@
    `schema`, `prune`), their key options, including `--id` to render a few resources
    without editing `exports` and `--clean` to delete stale outputs, and their
    exit codes. `watch` SHALL be described as a tool for
-   people, not for agents, since it does not end on its own.
+   people, not for agents, since it does not end on its own. `prune` SHALL
+   be described as a command an agent runs only on the user's explicit
+   request, never as a step it plans on its own (to tidy an output
+   directory, after a render with `--id`, or to fix stale files). When the
+   user asks for it, the agent SHALL first ask the user to confirm, naming
+   the directory and stating that every `.png` and `.webp` file under it that
+   `manifest.json` does not list will be deleted, and only after the user
+   confirms SHALL it run `pixel-perfect prune <dir> --force`, since an agent
+   cannot answer the interactive prompt. `--clean` remains the way for an
+   agent to remove the stale outputs of its own renders.
 6. A link to `references/diagnostics.md`.
 
 `references/worksheet-format.md` SHALL describe every resource kind and
@@ -45,6 +54,10 @@ usual cause and the fix.
 #### Scenario: Every code explained
 - **WHEN** the codes in `references/diagnostics.md` are compared with the table of `json-logging`
 - **THEN** every code of level `error` in the domains listed above has an entry
+
+#### Scenario: Prune only on explicit request
+- **WHEN** an agent reads the commands section of `SKILL.md`
+- **THEN** `prune` is described as run only on the user's explicit request, after the agent has asked the user to confirm and received confirmation, and then with `--force`
 
 #### Scenario: Schema command named
 - **WHEN** an agent reads the commands section of `SKILL.md`
