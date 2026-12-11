@@ -44,7 +44,7 @@ transform with a minimal YAML snippet, and say where the full schema is.
 capability that reports a problem in a worksheet or in a
 render request (domains `syntax`, `conversion`, `schema`, `id`, `reference`,
 `inheritance`, `palette`, `sprite`, `timeline`, `time`, `transform`,
-`export`, `render`, `animation`, `clean`), by code, with its `domain/title`, the
+`export`, `render`, `animation`), by code, with its `domain/title`, the
 usual cause and the fix.
 
 #### Scenario: Work loop first

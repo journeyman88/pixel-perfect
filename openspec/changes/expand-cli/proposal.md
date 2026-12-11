@@ -27,7 +27,8 @@ Three gaps in the CLI cost users and agents time:
   outside the previous manifest is ever deleted. Without a previous manifest
   nothing is deleted and a notice says so. The previous manifest is
   untrusted input: it must be valid against the manifest schema and its paths
-  must stay inside the output path, or the render fails before writing.
+  must stay inside the output path. Otherwise a warning says so and the
+  render goes on without cleanup.
 - New repeatable option `--id <pointer>` for `render` and `watch`, such as
   `--id /sprites/dog --id /sprites/eagle`. The pointers replace the
   worksheet's `exports` for that run and behave as an explicit `exports`
@@ -67,12 +68,15 @@ Three gaps in the CLI cost users and agents time:
 - `watch-command`: the option list gains `--clean` and `--id`, cleanup runs
   after each successful render, and the summary line counts removed files.
 - `json-logging`: `schema` and `prune` join the subcommands that accept
-  `--log-format`,
-  `render/completed` gains a `removed` count, and the code table gains the new
+  `--log-format`; in "Message fields", `pointer` can point into a manifest as
+  well as a worksheet, and the first messages of level `warn` appear;
+  `render/completed` gains a `removed` count; the code table gains the new
   codes (it also gains `PP-000039`, which `add-agent-skill` added to
   `docs/automation.md` but not to this spec).
-- `agent-skill`: the commands section of `SKILL.md` covers `schema`,
-  `prune`, `--id` and `--clean`.
+- `agent-skill`: the commands section of `SKILL.md` covers `schema`, `--id`
+  and `--clean`, and describes `prune` as a command an agent runs only on the
+  user's explicit request, after asking the user to confirm, and then with
+  `--force`.
 
 ## Impact
 
@@ -80,14 +84,21 @@ Three gaps in the CLI cost users and agents time:
   `RenderArgs`, with `conflicts_with`.
 - `src/lib/schema.rs`: embeds the manifest and logging schemas next to the
   worksheet schema.
-- `src/lib/export.rs`: selection from `--id`; reading and checking the
-  previous manifest before writing.
-- New `src/lib/prune.rs`: manifest path collection, the safe deletion and
-  empty-directory pruning shared by `--clean` and `prune`, and the directory
-  scan of `prune`.
+- New `src/lib/manifest.rs`: every interaction with `manifest.json` in one
+  place. It holds the manifest types and their serialization (moved from
+  `export.rs`, re-exported there so public paths do not change), reading and
+  validating an existing manifest (schema and path rules), listing its paths,
+  and the case-insensitive path comparison. `--clean` and `prune` use it, so
+  they agree on what a valid manifest is.
+- New `src/lib/cleanup.rs`: the safe deletion and empty-directory pruning
+  shared by `--clean` and `prune`, and the directory scan of `prune`.
+- `src/lib/export.rs`: selection from `--id`; `--clean` wired into
+  `render_report` through the two modules above.
 - `src/cli/` render and watch reporting: removal lines, summary counts.
 - `docs/usage.md`, `docs/automation.md` (code table), README,
   `skills/pixel-perfect/SKILL.md` and `references/diagnostics.md`.
-- Tests: new `tests/prune.rs`, `tests/cli.rs`, `tests/export.rs`, `tests/watch.rs`, `tests/codes.rs`,
+- Tests: new `tests/manifest.rs` and `tests/prune.rs` (fixtures under
+  `tests/fixtures/manifest/` and `tests/fixtures/prune/`), `tests/cli.rs`,
+  `tests/export.rs`, `tests/watch.rs`, `tests/log.rs`, `tests/codes.rs`,
   `tests/skill.rs`.
 - No new dependencies.

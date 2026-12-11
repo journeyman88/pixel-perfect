@@ -108,9 +108,11 @@ SHALL be `{ "removed": n, "failed": n }`.
 
 `prune` SHALL fail with exit code 1 and delete nothing when:
 - `<dir>/manifest.json` does not exist: `PP-00003F` (`prune/no-manifest`);
-- the manifest is not valid JSON or not valid against the embedded manifest
-  schema: `PP-000040` (`prune/invalid-manifest`), with the JSON pointer of the
-  offending node when there is one.
+- the manifest is not valid JSON, is not valid against the embedded manifest
+  schema, or lists a path that is absolute, contains a `..` or `.` segment, a
+  `\`, or an empty segment (the same rules as for `--clean` in the png-export
+  capability): `PP-000040` (`prune/invalid-manifest`), with the JSON pointer
+  of the offending node when there is one.
 
 A `<dir>` or manifest that cannot be read SHALL be reported as `PP-000026`
 (`input/unreadable`) with exit code 2. These checks SHALL happen before any
@@ -123,6 +125,10 @@ prompt.
 #### Scenario: Invalid manifest
 - **WHEN** `out/manifest.json` is not valid against the manifest schema
 - **THEN** a `PP-000040` error is printed, nothing is deleted, and the exit code is 1
+
+#### Scenario: Path outside the directory
+- **WHEN** `out/manifest.json` lists `"path": "../art/hero.png"`
+- **THEN** a `PP-000040` error points to that `path`, nothing is deleted, and the exit code is 1
 
 #### Scenario: Missing directory
 - **WHEN** `pixel-perfect prune missing` runs and `missing` does not exist

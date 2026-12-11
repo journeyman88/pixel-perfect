@@ -68,6 +68,45 @@ exclusive flags say less than one argument. The bytes are written with
 `print!`, not `println!`, because the files already end with a newline and
 the spec asks for identical output.
 
+### `manifest.rs`: one owner for `manifest.json`
+Today the manifest types, their construction and their serialization live in
+`export.rs`, and nothing reads a manifest back. This change adds two readers
+(`--clean` and `prune`). If each read the file its own way, they could
+disagree on what a valid manifest is, so a manifest accepted by one would be
+refused by the other. A new module `src/lib/manifest.rs` becomes the only
+code that touches the format:
+
+- the types (`Manifest`, `ManifestOptions`, `EntryKind`, `ManifestEntry`,
+  `ManifestFrame`), moved from `export.rs` and re-exported there, so
+  `pixel_perfect::export::Manifest` and the existing tests keep working;
+- serialization to the exact bytes written (pretty JSON, trailing newline);
+  `export.rs` still writes them through its "unchanged files are not
+  rewritten" path;
+- `read(dir) -> Result<Option<Paths>, Problem>`: `None` when the file does
+  not exist; `Problem::Unreadable` for an I/O error; `Problem::Invalid` with
+  a message and an optional JSON pointer for invalid JSON, a schema violation
+  (`MANIFEST_SCHEMA`) or a path that fails the lexical rules (relative, `/`
+  separators, no empty, `.` or `..` segment). Validation always applies every
+  rule, whoever the caller is;
+- `Paths`: the paths of `files[*].path` and `files[*].frames[*].path`, the
+  same list taken from a freshly built `Manifest`, and a case-insensitive
+  membership test (`to_lowercase` on both sides).
+
+Callers keep only their policy. `--clean` turns `Problem` into the
+`clean/invalid-manifest` warning and goes on without cleanup. `prune` turns
+it into `input/unreadable` or `prune/invalid-manifest` and stops. Deleting
+files is not a manifest concern and goes to `src/lib/cleanup.rs`: safe
+deletion with the symlink checks, empty-directory pruning, and the directory
+scan of `prune`. The new manifest's `Paths` and the previous one are both
+built by `manifest.rs`, so both sides of every comparison are normalized the
+same way.
+
+Rejected alternative: deserializing the previous manifest into the
+`Manifest` types with serde. That would tie reading to the current struct
+layout, and it would still need the schema for the rules serde cannot express.
+Validating the `Value` against the schema, then extracting the paths, works
+for any manifest the schema accepts.
+
 ### `--id` replaces `exports` inside `plan`
 `RenderOptions` gains `ids: Option<Vec<String>>`. `plan` already turns
 `exports` into a list of `(collection, id)`, so `--id` is a third source for
@@ -89,23 +128,18 @@ does not matter anyway since the manifest is sorted.
 ### `--clean`: diff of two manifests, previous read before writing
 `RenderOptions` gains `clean: bool`. In `render_report`, when `clean` is set:
 
-1. Before `write_counted`, read `<output>/manifest.json`. A missing file
-   gives `None`, plus the `clean/no-manifest` notice. Otherwise the file is
-   parsed as `serde_json::Value`, validated against `MANIFEST_SCHEMA` with
-   the `jsonschema` crate already used for worksheets, and its paths are
-   collected from `files[*].path` and `files[*].frames[*].path`. Each path is
-   checked lexically: relative, `/` separators only, no empty, `.` or `..`
-   segment. An I/O error or the first problem found becomes the
-   `clean/invalid-manifest` warning, with the JSON pointer of the offending
-   node when there is one, and cleanup is off for this render. The manifest
-   must be read before writing, because the new one overwrites it.
+1. Before `write_counted`, `manifest::read` the output path. `None` gives the
+   `clean/no-manifest` notice. A `Problem` gives the `clean/invalid-manifest`
+   warning, with the JSON pointer of the offending node when there is one,
+   and cleanup is off for this render. The manifest must be read before
+   writing, because the new one overwrites it.
 2. `write_counted` runs unchanged and writes the new manifest.
-3. The paths to delete are the previous paths minus the new ones, with a
-   case-insensitive comparison (`to_lowercase` on both sides). This avoids
+3. The paths to delete are the previous paths minus the new ones, with the
+   case-insensitive comparison of `manifest::Paths`. This avoids
    deleting the file just written on case-insensitive file systems, such as
    the macOS and Windows defaults, when an id changes only in case. The cost
    is an orphan on case-sensitive systems in that one case.
-4. Deletion, in sorted path order. For each path, every directory component
+4. Deletion (`cleanup.rs`), in sorted path order. For each path, every directory component
    below the output path is checked with `symlink_metadata`. A symlinked
    directory stops the deletion with `clean/remove-failed`, so a crafted
    manifest plus a symlink cannot reach outside the output. The file itself
@@ -150,21 +184,22 @@ usage error is simpler than defining a merge, and option A was chosen
 explicitly over the merge.
 
 ### `prune`: scan against the manifest, shared deletion code
-`prune <dir>` reads `<dir>/manifest.json` with the same reader as `--clean`
-(JSON, `MANIFEST_SCHEMA`, path collection). The difference is that here an
-unusable manifest is an error (`prune/no-manifest`, `prune/invalid-manifest`,
-exit 1): cleaning is the whole purpose of the command, so it must not report
-success after doing nothing. Paths in the manifest are only a keep-list, so
-the lexical path checks of `--clean` are not needed: a bad path simply
-matches no file.
+`prune <dir>` reads `<dir>/manifest.json` with `manifest::read`, like
+`--clean`, and so applies the same rules, path rules included. For `prune`
+the paths are only a keep-list, so a bad path could not cause a deletion.
+It is still rejected, because a manifest that one command refuses must not
+be accepted by the other. The difference is the policy: here an unusable
+manifest is an error (`prune/no-manifest`, `prune/invalid-manifest`, exit 1),
+because cleaning is the whole purpose of the command, so it must not report
+success after doing nothing.
 
 The scan walks `<dir>` recursively, in sorted order, with `symlink_metadata`,
 and never descends into a symbolic link. It collects every file whose name
 ends in `.png` or `.webp` (ASCII case-insensitive) and whose path relative to
 `<dir>`, with `/` separators, is not in the lowercased keep-list. Deletion,
 empty-directory pruning, ordering and the `clean/removed` and
-`clean/remove-failed` messages reuse the `--clean` code, moved into a new
-`src/lib/prune.rs` module that both callers use. The deletion plan
+`clean/remove-failed` messages are the same code as for `--clean`, in
+`src/lib/cleanup.rs`. The scan compares through `manifest::Paths`. The deletion plan
 (files, then the directories that would become empty) is computed before any
 prompt or deletion.
 
@@ -207,7 +242,10 @@ confirmation shows the list before anything is deleted.
   `--clean` is set.
 - `prune`: the prompt (listing and question), then the same `removed …` and
   warning lines, then `pruned N files and directories`, which is
-  `prune/completed` in JSON. Declined: `nothing deleted`.
+  `prune/completed` in JSON. Declined: `nothing deleted`. Without a
+  terminal: `error: prune needs confirmation, but standard input is not a
+  terminal; use --force to delete without asking`; in JSON mode the message
+  says `--log-format json` instead of the terminal.
 
 `render` stays silent on success except for these lines, which appear only
 with `--clean`.

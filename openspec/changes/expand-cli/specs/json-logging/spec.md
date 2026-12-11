@@ -203,7 +203,7 @@ The codes SHALL be:
 | `PP-00003D` | `clean` | `remove-failed` | warn | `--clean` or `prune` cannot delete a file or directory; the command still succeeds. `position`: the path. |
 | `PP-00003E` | `export` | `unknown-id` | error | An `--id` pointer that names no resource. `extendedData`: `id`, the pointer. |
 | `PP-00003F` | `prune` | `no-manifest` | error | The directory given to `prune` has no `manifest.json`. `position`: the manifest path. |
-| `PP-000040` | `prune` | `invalid-manifest` | error | The manifest given to `prune` is not JSON or not valid against the manifest schema. |
+| `PP-000040` | `prune` | `invalid-manifest` | error | The manifest given to `prune` is not JSON, not valid against the manifest schema, or has a path that leaves the directory. |
 | `PP-000041` | `prune` | `declined` | info | The user did not confirm `prune`; nothing is deleted. |
 | `PP-000042` | `prune` | `completed` | info | `prune` finished (see the prune-command capability). `extendedData`: `removed`, `failed`. |
 | `PP-000043` | `prune` | `confirmation-required` | error | `prune` has files to delete but cannot ask (no terminal, or `--log-format json`) and `--force` is not given. |
