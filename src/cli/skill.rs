@@ -30,6 +30,10 @@ pub const SOURCES: &[(&str, &str)] = &[
         include_str!("../../skills/pixel-perfect/references/diagnostics.md"),
     ),
     (
+        "references/recipes.md",
+        include_str!("../../skills/pixel-perfect/references/recipes.md"),
+    ),
+    (
         "references/worksheet-format.md",
         include_str!("../../skills/pixel-perfect/references/worksheet-format.md"),
     ),
