@@ -5,7 +5,7 @@
 //! `char`, readable single-column characters first.
 //!
 //! The ranges live in the generated [`table`] module; see
-//! `tools/gen-alphabet/README.md`.
+//! `dev-tools/gen-alphabet/README.md`.
 
 mod table;
 

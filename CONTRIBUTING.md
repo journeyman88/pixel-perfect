@@ -21,8 +21,10 @@ straight to code.
 - `schema/`: the JSON Schemas of worksheets, manifests and log messages.
 - `skills/pixel-perfect/`: the agent skill, embedded in the binary.
 - `tests/`: integration tests, with their fixtures and golden files.
-- `tools/gen-alphabet/`: generates the importer's character table; see its
-  [README](tools/gen-alphabet/README.md).
+- `dev-tools/gen-alphabet/`: generates the importer's character table; see its
+  [README](dev-tools/gen-alphabet/README.md).
+- `tools/`: examples of integration tools, not part of pixel-perfect; see their
+  [README](tools/README.md).
 
 The library never depends on the binary. Why the two are one package and not
 a Cargo workspace is explained in the "Layout" section of the library
