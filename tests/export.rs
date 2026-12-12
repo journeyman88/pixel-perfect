@@ -874,7 +874,7 @@ fn webp_side_limit() {
     assert_eq!(
         common::render(&errors),
         "  /sprites/0/id: scaled image 19200x19200 is too large for WebP \
-         (at most 16384 pixels per side); PNG has no such limit\n"
+         (at most 16384 pixels per side)\n"
     );
     assert!(files(dir.path()).is_empty());
 
@@ -884,6 +884,32 @@ fn webp_side_limit() {
         ..opts
     };
     export::plan(&ws, &png).unwrap();
+}
+
+#[test]
+fn png_side_limit() {
+    let ws = pixel_perfect::load_value(json!({
+        "palettes": [{ "id": "p", "colors": [{ "char": "r", "rgba": [255, 0, 0] }] }],
+        "sprites": [{ "id": "dot", "_palette": "p", "lines": ["r"] }],
+        "panels": [{ "id": "wide", "width": 33_554_432, "height": 1, "elements": [
+            { "_sprite": "dot", "coordinates": [0, 0] }
+        ] }],
+        "exports": ["/panels/wide"]
+    }))
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let opts = RenderOptions {
+        scale: 64,
+        max_image_size: None,
+        ..options(dir.path())
+    };
+    let errors = plan_errors(&ws, &opts);
+    assert_eq!(
+        common::render(&errors),
+        "  /panels/0/id: scaled image 2147483648x64 is too large for PNG \
+         (at most 2147483647 pixels per side)\n"
+    );
+    assert!(files(dir.path()).is_empty());
 }
 
 /// The spec asks this of every output format: any image, stored exactly.

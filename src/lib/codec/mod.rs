@@ -95,16 +95,6 @@ impl OutputFormat {
             .animation()
             .expect("every output format has animations")
     }
-
-    /// What to add to the message for an image over [`ImageCodec::max_side`].
-    pub(crate) fn size_hint(self) -> String {
-        let max_side = self.codec().max_side();
-        if max_side < OutputFormat::Png.codec().max_side() {
-            format!(" (at most {max_side} pixels per side); PNG has no such limit")
-        } else {
-            String::new()
-        }
-    }
 }
 
 #[cfg(test)]

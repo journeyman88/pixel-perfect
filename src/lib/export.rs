@@ -633,9 +633,8 @@ pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec
                 Code::RenderFormatSize,
                 id_pointer,
                 format!(
-                    "scaled image {sw}x{sh} is too large for {}{}",
-                    options.format.codec().label(),
-                    options.format.size_hint()
+                    "scaled image {sw}x{sh} is too large for {} (at most {max_side} pixels per side)",
+                    options.format.codec().label()
                 ),
             ));
             continue;
