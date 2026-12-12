@@ -7,11 +7,12 @@ mod common;
 #[path = "common/images.rs"]
 mod images;
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
 
 use common::assert_error;
-use pixel_perfect::encode::{self, Encoding};
+use pixel_perfect::codec::png::{self, Encoding};
 use pixel_perfect::export::{self, CleanSkipped, OutputFormat, RenderOptions};
 use pixel_perfect::manifest::{self, Problem};
 use pixel_perfect::model::Rgba;
@@ -469,7 +470,7 @@ fn composited_panel_gets_the_expected_palette() {
         1,
     );
     assert_eq!(
-        encode::choose(&image),
+        png::choose(&image),
         Encoding::Indexed {
             palette: vec![
                 TRANSPARENT,
@@ -870,12 +871,11 @@ fn webp_side_limit() {
         ..webp_options(dir.path())
     };
     let errors = plan_errors(&ws, &opts);
-    assert_error(
-        &errors,
-        "/sprites/0/id",
-        "19200x19200 is too large for WebP",
+    assert_eq!(
+        common::render(&errors),
+        "  /sprites/0/id: scaled image 19200x19200 is too large for WebP \
+         (at most 16384 pixels per side); PNG has no such limit\n"
     );
-    assert_error(&errors, "/sprites/0/id", "PNG has no such limit");
     assert!(files(dir.path()).is_empty());
 
     // The same render as PNG passes the plan.
@@ -884,6 +884,83 @@ fn webp_side_limit() {
         ..opts
     };
     export::plan(&ws, &png).unwrap();
+}
+
+/// The spec asks this of every output format: any image, stored exactly.
+#[test]
+fn every_format_stores_any_image_exactly() {
+    const CHARS: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    // 8 palettes of 52 colors, each color different, with alpha from 0 to 1.
+    let alphas = [0.0, 0.004, 0.25, 0.5, 0.996, 1.0, 1.0];
+    let palettes: Vec<Value> = (0..8)
+        .map(|p| {
+            let colors: Vec<Value> = CHARS
+                .chars()
+                .enumerate()
+                .map(|(i, c)| {
+                    let alpha = alphas[i % alphas.len()];
+                    json!({ "char": c.to_string(), "rgba": [p * 30, i * 4, 255 - i, alpha] })
+                })
+                .collect();
+            json!({ "id": format!("p{p}"), "colors": colors })
+        })
+        .collect();
+    let sprites: Vec<Value> = (0..8)
+        .map(|p| json!({ "id": format!("s{p}"), "_palette": format!("p{p}"), "lines": [CHARS] }))
+        .collect();
+    let elements: Vec<Value> = (0..8)
+        .map(|p| json!({ "_sprite": format!("s{p}"), "coordinates": [0, p] }))
+        .collect();
+    // The second frame shows other colors, so the collection has them all.
+    let frames: Vec<Value> = (0..8)
+        .map(|p| json!({ "_sprite": format!("s{p}"), "coordinates": [0, 0], "duration": 1 }))
+        .collect();
+    let ws = common::load(json!({
+        "palettes": palettes,
+        "sprites": sprites,
+        "flipbooks": [{ "id": "f", "width": 52, "height": 1, "fps": 8, "frames": frames }],
+        "panels": [{ "id": "all", "width": 52, "height": 8, "elements": elements }],
+        "exports": ["/panels/all", "/flipbooks/f"]
+    }));
+    let still = render::resource(&ws, "panels", "all");
+    let colors: HashSet<_> = still.pixels().iter().map(|p| p.0).collect();
+    let has = |alpha: fn(u8) -> bool| colors.iter().any(|c| alpha(c[3]));
+    assert!(colors.len() > 256, "{}", colors.len());
+    assert!(has(|a| a == 0) && has(|a| a == 255) && has(|a| (1..255).contains(&a)));
+
+    for format in OutputFormat::ALL {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = RenderOptions {
+            format,
+            single_frames: true,
+            ..options(dir.path())
+        };
+        let (_, manifest) = export::render(&ws, &opts).unwrap();
+        let pixels = |path: &str| {
+            let bytes = std::fs::read(dir.path().join(path)).unwrap();
+            match format {
+                OutputFormat::Png => images::decode(&bytes).2,
+                OutputFormat::Webp => images::decode_webp(&bytes).2,
+            }
+        };
+        let panel = manifest.entry("/panels/all").unwrap();
+        assert_eq!(
+            pixels(panel.path.as_ref().unwrap()),
+            still.pixels(),
+            "{format:?}"
+        );
+        let frames = manifest.entry("/flipbooks/f").unwrap().frames.as_ref();
+        let frames = frames.unwrap();
+        assert_eq!(frames.len(), 8);
+        for (p, frame) in frames.iter().enumerate() {
+            let sprite = render::sprite(&ws, &format!("s{p}"));
+            assert_eq!(
+                pixels(&frame.path),
+                sprite.pixels(),
+                "{format:?}, frame {p}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -908,7 +985,11 @@ fn webp_frame_count_after_splitting_is_bounded() {
     let ws = common::load(doc);
     let dir = tempfile::tempdir().unwrap();
     let errors = plan_errors(&ws, &webp_options(dir.path()));
-    assert_error(&errors, "/timelines/0", "WebP frames");
+    assert_eq!(
+        common::render(&errors),
+        "  /timelines/0: the animation may need up to 5960464833 WebP frames, \
+         more than the 2147483647 maximum (frames longer than 16777215 ms are split)\n"
+    );
     assert!(files(dir.path()).is_empty());
 }
 
@@ -1147,7 +1228,11 @@ fn single_frames_skip_the_apng_delay_check() {
         "exports": ["/scenes/s"]
     }));
     let errors = export::plan(&ws, &options(Path::new("out"))).unwrap_err();
-    assert_error(&errors, "/scenes/0", "APNG cannot store exactly");
+    assert_eq!(
+        common::render(&errors),
+        "  /scenes/0: a frame at 1/83 s lasts 6805/716539 s, which APNG cannot store \
+         exactly (denominator over 65535); it comes from combining the rates 83, 89, 97 fps\n"
+    );
     assert!(export::plan(&ws, &single_frames(Path::new("out"))).is_ok());
 }
 

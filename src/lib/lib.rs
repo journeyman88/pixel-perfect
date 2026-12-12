@@ -10,8 +10,8 @@
 //!
 //! Output pipeline: [`render`] rasterizes resources into [`raster::Image`]s
 //! (composing panels and scenes with [`compose`]),
-//! [`encode`] turns final images into PNG, and [`export`] plans file names,
-//! writes the files and the manifest.
+//! [`codec`] turns final images into files of each output format, and
+//! [`export`] plans file names, writes the files and the manifest.
 //!
 //! Import pipeline: [`import`] turns a PNG into a palette and a sprite and
 //! adds them to a worksheet through the format-preserving [`edit`]ors.
@@ -34,10 +34,10 @@
 
 pub mod animate;
 pub mod cleanup;
+pub mod codec;
 pub mod compose;
 pub mod delta;
 pub mod edit;
-pub mod encode;
 pub mod error;
 pub mod export;
 pub mod import;
@@ -50,7 +50,6 @@ pub mod resolve;
 pub mod schema;
 pub mod semantic;
 pub mod time;
-pub mod webp;
 
 use std::path::Path;
 

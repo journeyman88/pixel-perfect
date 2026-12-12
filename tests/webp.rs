@@ -7,9 +7,9 @@
 mod images;
 
 use images::{anmf, decode_webp, decode_webp_frames, img, webp_chunks};
+use pixel_perfect::codec::webp::{self, WebpFrame};
 use pixel_perfect::model::Rgba;
 use pixel_perfect::raster::Image;
-use pixel_perfect::webp::{self, WebpFrame};
 
 /// A RIFF chunk with its padding byte.
 fn raw_chunk(fourcc: &[u8; 4], payload: &[u8]) -> Vec<u8> {

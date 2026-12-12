@@ -10,6 +10,7 @@ mod images;
 
 use assert_cmd::Command;
 use common::fixture;
+use pixel_perfect::export::OutputFormat;
 
 fn cli() -> Command {
     Command::cargo_bin("pixel-perfect").unwrap()
@@ -291,6 +292,33 @@ fn render_over_the_size_limit_is_an_invalid_plan() {
         "{stderr}"
     );
     assert!(!out.exists());
+}
+
+#[test]
+fn format_accepts_every_output_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let sheet = worksheet_file(dir.path(), SHEET);
+    let render = |format: &str| {
+        cli()
+            .arg("render")
+            .arg(&sheet)
+            .arg("-o")
+            .arg(dir.path().join("out"))
+            .args(["--format", format])
+            .output()
+            .unwrap()
+    };
+    let names = OutputFormat::ALL.map(OutputFormat::extension);
+    for name in names {
+        assert_eq!(render(name).status.code(), Some(0), "{name}");
+        let image = dir.path().join(format!("out/sprites/hero.{name}"));
+        assert!(image.is_file(), "{name}");
+    }
+    let out = render("gif");
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    let expected = format!("[possible values: {}]", names.join(", "));
+    assert!(stderr.contains(&expected), "{stderr}");
 }
 
 #[test]

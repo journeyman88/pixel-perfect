@@ -9,6 +9,7 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 use common::{fixture, log_codes, log_lines};
+use pixel_perfect::export::OutputFormat;
 use serde_json::{Value, json};
 
 /// The files `tests/fixtures/prune/manifest.json` lists.
@@ -121,6 +122,24 @@ fn deletes_the_images_the_manifest_does_not_list() {
         kept(&["notes.txt", "png", "sprites/hero.json"])
     );
     assert!(!dir.path().join("out/extra").exists());
+}
+
+#[test]
+fn images_of_every_output_format_are_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    for format in OutputFormat::ALL {
+        write(&out, &format!("image.{}", format.extension()));
+    }
+    write(&out, "image.txt");
+    std::fs::write(
+        out.join("manifest.json"),
+        r#"{ "options": {}, "files": [] }"#,
+    )
+    .unwrap();
+    let status = prune(dir.path(), &["out", "--force"]).status;
+    assert_eq!(status.code(), Some(0));
+    assert_eq!(files(dir.path()), ["image.txt", "manifest.json"]);
 }
 
 #[test]

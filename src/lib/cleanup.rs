@@ -13,10 +13,8 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+use crate::codec::OutputFormat;
 use crate::manifest::{self, Paths, Problem};
-
-/// Extensions of the images the engine writes.
-const IMAGE_EXTENSIONS: [&str; 2] = ["png", "webp"];
 
 /// What [`remove`] did. Every path is joined to the root.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -189,11 +187,12 @@ fn scan(
     Ok(())
 }
 
+/// True if the name ends with the extension of an output format.
 fn is_image(path: &Path) -> bool {
     path.extension().is_some_and(|ext| {
-        IMAGE_EXTENSIONS
+        OutputFormat::ALL
             .iter()
-            .any(|image| ext.eq_ignore_ascii_case(image))
+            .any(|format| ext.eq_ignore_ascii_case(format.extension()))
     })
 }
 

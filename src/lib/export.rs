@@ -15,14 +15,15 @@ use rayon::prelude::*;
 
 use crate::animate::{self, Animation, MAX_FRAMES};
 use crate::cleanup::{self, Removal, RemoveFailure};
+use crate::codec::EncodeError;
 use crate::error::{Code, Diagnostic, Location};
 use crate::manifest::{self, Problem};
 use crate::model::{ElementSource, Panel, Transform, Transition};
 use crate::raster::{self, Image};
 use crate::semantic::ResolvedWorksheet;
-use crate::webp::{self, WebpError, WebpFrame};
-use crate::{encode, render, time};
+use crate::{render, time};
 
+pub use crate::codec::OutputFormat;
 pub use crate::manifest::{
     EntryKind, Fraction, Manifest, ManifestEntry, ManifestFrame, ManifestOptions,
 };
@@ -36,9 +37,6 @@ const COLLECTIONS: [&str; 6] = [
     "scenes",
     "sequences",
 ];
-
-/// Largest image side a PNG can store.
-const MAX_PNG_SIDE: u64 = i32::MAX as u64;
 
 /// Default of `--max-image-size`: 1 GiB of RGBA8 pixels.
 pub const DEFAULT_MAX_IMAGE_SIZE: u64 = 1 << 30;
@@ -104,38 +102,6 @@ pub fn human_size(bytes: u128) -> String {
         }
     }
     format!("{bytes} B")
-}
-
-/// Output file format.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OutputFormat {
-    Png,
-    Webp,
-}
-
-impl OutputFormat {
-    pub fn extension(self) -> &'static str {
-        match self {
-            OutputFormat::Png => "png",
-            OutputFormat::Webp => "webp",
-        }
-    }
-
-    /// Name used in messages.
-    fn label(self) -> &'static str {
-        match self {
-            OutputFormat::Png => "PNG",
-            OutputFormat::Webp => "WebP",
-        }
-    }
-
-    /// Largest image side the format can store.
-    fn max_side(self) -> u64 {
-        match self {
-            OutputFormat::Png => MAX_PNG_SIDE,
-            OutputFormat::Webp => u64::from(webp::MAX_SIDE),
-        }
-    }
 }
 
 /// Options of a render.
@@ -238,7 +204,7 @@ pub enum RenderError {
     Encode {
         pointer: String,
         #[source]
-        source: WebpError,
+        source: EncodeError,
     },
     /// Writing failed.
     #[error("{}: cannot write: {source}", path.display())]
@@ -494,9 +460,8 @@ fn wide((w, h): (u32, u32)) -> (u64, u64) {
 }
 
 /// Checks the time model of an animated export without rendering it: the loop
-/// fits, the frames fit the size limit and the format's frame count, and, for
-/// APNG, every segment can be written as an exact delay. Returns the loop
-/// length.
+/// fits, the frames fit the size limit and the frame count, and the format can
+/// store its timing. Returns the loop length.
 fn plan_animation(
     ws: &ResolvedWorksheet,
     collection: &str,
@@ -534,37 +499,15 @@ fn plan_animation(
         } else {
             format!(
                 "the animation needs more than {MAX_FRAMES} frames, the {} maximum",
-                options.format.label()
+                options.format.codec().label()
             )
         };
         (Code::AnimationTooManyFrames, message)
     })?;
     // With --single-frames no animated container is written, so its timing
     // limits do not apply.
-    if options.single_frames {
-    } else if options.format == OutputFormat::Webp {
-        let bound = animation.ms_frame_bound(&ticks, webp::MAX_DURATION_MS);
-        if bound > MAX_FRAMES as u128 {
-            return Err((
-                Code::AnimationTooManyFrames,
-                format!(
-                    "the animation may need up to {bound} WebP frames, more than the {MAX_FRAMES} maximum (frames longer than {} ms are split)",
-                    webp::MAX_DURATION_MS
-                ),
-            ));
-        }
-    } else if let Some((tick, len)) = animation.delay_overflow(&ticks) {
-        let (num, den) = time::reduced(len, animation.clock);
-        let rates: Vec<String> = animation.rates.iter().map(u32::to_string).collect();
-        return Err((
-            Code::AnimationApngDelay,
-            format!(
-                "a frame at {}/{} s lasts {num}/{den} s, which APNG cannot store exactly (denominator over 65535); it comes from combining the rates {} fps",
-                time::reduced(tick, animation.clock).0,
-                time::reduced(tick, animation.clock).1,
-                rates.join(", ")
-            ),
-        ));
+    if !options.single_frames {
+        options.format.animation_codec().check(&animation, &ticks)?;
     }
     let (num, den) = time::reduced(animation.loop_len, animation.clock);
     Ok(Fraction { num, den })
@@ -684,20 +627,15 @@ pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec
             u64::from(w) * u64::from(options.scale),
             u64::from(h) * u64::from(options.scale),
         );
-        let max_side = options.format.max_side();
+        let max_side = options.format.codec().max_side();
         if sw > max_side || sh > max_side {
-            let hint = match options.format {
-                OutputFormat::Png => String::new(),
-                OutputFormat::Webp => {
-                    format!(" (at most {max_side} pixels per side); PNG has no such limit")
-                }
-            };
             diagnostics.push(Diagnostic::at(
                 Code::RenderFormatSize,
                 id_pointer,
                 format!(
-                    "scaled image {sw}x{sh} is too large for {}{hint}",
-                    options.format.label()
+                    "scaled image {sw}x{sh} is too large for {}{}",
+                    options.format.codec().label(),
+                    options.format.size_hint()
                 ),
             ));
             continue;
@@ -808,49 +746,6 @@ pub fn image(ws: &ResolvedWorksheet, output: &PlannedOutput, scale: u32) -> Imag
     render::resource(ws, output.collection, &output.id).upscale(scale)
 }
 
-/// Renders an animated output and encodes it in `format`; returns the bytes
-/// and the number of frames written.
-pub fn animation_bytes(
-    ws: &ResolvedWorksheet,
-    output: &PlannedOutput,
-    scale: u32,
-    format: OutputFormat,
-) -> Result<(Vec<u8>, usize), WebpError> {
-    let animation = Animation::new(ws, output.collection, &output.id)
-        .expect("the export plan checked the time model");
-    if format == OutputFormat::Webp {
-        // Frames stay at their size before scaling: the encoder upscales
-        // each one inside its own job.
-        let frames: Vec<(Image, u128)> = animation.ms_frames();
-        let webp_frames: Vec<WebpFrame> = frames
-            .iter()
-            .map(|(image, duration_ms)| WebpFrame {
-                image,
-                duration_ms: *duration_ms,
-            })
-            .collect();
-        return webp::animated_scaled(&webp_frames, scale);
-    }
-    let frames: Vec<(Image, Vec<(u16, u16)>)> = animation
-        .frames()
-        .into_iter()
-        .map(|(image, ticks)| {
-            let delays =
-                time::delays(ticks, animation.clock).expect("the export plan checked every delay");
-            (image, delays)
-        })
-        .collect();
-    let apng_frames: Vec<encode::ApngFrame> = frames
-        .iter()
-        .flat_map(|(image, delays)| {
-            delays
-                .iter()
-                .map(move |&delay| encode::ApngFrame { image, delay })
-        })
-        .collect();
-    Ok((encode::apng_scaled(&apng_frames, scale), apng_frames.len()))
-}
-
 /// Builds the manifest of a plan. `frames` is filled in by [`write`].
 pub fn manifest(plan: &Plan, options: &RenderOptions) -> Manifest {
     let mut files: Vec<ManifestEntry> = plan.outputs.iter().map(manifest_entry).collect();
@@ -877,25 +772,17 @@ fn write_frames(
     let animation = Animation::new(ws, output.collection, &output.id)
         .expect("the export plan checked the time model");
     let frames = animation.exact_frames();
-    // One color space for the whole collection: PNG frames share the encoding
-    // (and palette) chosen from all frames together, as APNG does. Upscaling
-    // adds no colors, so the unscaled frames are enough.
-    let shared = encode::choose_all(frames.iter().map(|(image, _)| image));
+    // One color space for the whole collection, as in an animated file.
+    let images: Vec<&Image> = frames.iter().map(|(image, _)| image).collect();
+    let encode = options.format.codec().stills(&images);
     let ext = options.format.extension();
-    let encode = |image: &Image| {
-        let image = image.upscale(options.scale);
-        match options.format {
-            OutputFormat::Png => encode::png_with(&image, shared.clone()),
-            OutputFormat::Webp => webp::still(&image),
-        }
-    };
     let mut out = Vec::with_capacity(frames.len());
     // Frames are encoded in parallel, batch by batch, and written in order.
     let indexed: Vec<(usize, &(Image, u64))> = frames.iter().enumerate().collect();
-    for batch in indexed.chunks(encode::parallel_batch()) {
+    for batch in indexed.chunks(animate::parallel_batch()) {
         let encoded: Vec<Vec<u8>> = batch
             .par_iter()
-            .map(|(_, (image, _))| encode(image))
+            .map(|(_, (image, _))| encode(&image.upscale(options.scale)))
             .collect();
         for (&(index, (_, ticks)), bytes) in batch.iter().zip(encoded) {
             let path = format!("{}/{}.{ext}", output.path, frame_name(index, frames.len()));
@@ -984,7 +871,12 @@ fn write_counted(
                 continue;
             }
             EntryKind::Animation => {
-                let (bytes, frames) = animation_bytes(ws, output, options.scale, options.format)
+                let animation = Animation::new(ws, output.collection, &output.id)
+                    .expect("the export plan checked the time model");
+                let (bytes, frames) = options
+                    .format
+                    .animation_codec()
+                    .encode(&animation, options.scale)
                     .map_err(|source| RenderError::Encode {
                         pointer: output.pointer.clone(),
                         source,
@@ -992,10 +884,10 @@ fn write_counted(
                 manifest.files[entry].frame_count = Some(frames);
                 bytes
             }
-            EntryKind::Static => match options.format {
-                OutputFormat::Png => encode::png(&image(ws, output, options.scale)),
-                OutputFormat::Webp => webp::still(&image(ws, output, options.scale)),
-            },
+            EntryKind::Static => {
+                let image = image(ws, output, options.scale);
+                options.format.codec().still(&image)
+            }
         };
         counts.add(write_file(&options.output_path.join(&output.path), &bytes)?);
     }

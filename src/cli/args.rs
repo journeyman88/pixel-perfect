@@ -10,6 +10,7 @@
 
 use std::path::PathBuf;
 
+use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use pixel_perfect::export::{self, OutputFormat, RenderOptions};
 use pixel_perfect::{import, schema};
@@ -167,8 +168,8 @@ pub struct RenderArgs {
     #[arg(short = 'o', long, default_value = ".")]
     pub output_path: PathBuf,
     /// Output image format.
-    #[arg(long, value_enum, default_value_t = Format::Png)]
-    pub format: Format,
+    #[arg(long, default_value = OutputFormat::Png.extension(), value_parser = format_parser())]
+    pub format: OutputFormat,
     /// Integer upscale factor (each pixel becomes an N x N block).
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=64))]
     pub scale: u32,
@@ -203,10 +204,7 @@ impl RenderArgs {
     pub fn options(&self) -> RenderOptions {
         RenderOptions {
             output_path: self.output_path.clone(),
-            format: match self.format {
-                Format::Png => OutputFormat::Png,
-                Format::Webp => OutputFormat::Webp,
-            },
+            format: self.format,
             scale: self.scale,
             safe_build: self.safe_build,
             single_frames: self.single_frames,
@@ -222,6 +220,16 @@ impl RenderArgs {
 #[derive(Clone, Copy)]
 pub struct MaxImageSize(pub Option<u64>);
 
+/// The values of `--format`: the extension of every output format.
+fn format_parser() -> impl TypedValueParser<Value = OutputFormat> {
+    PossibleValuesParser::new(OutputFormat::ALL.map(OutputFormat::extension)).map(|name| {
+        OutputFormat::ALL
+            .into_iter()
+            .find(|format| format.extension() == name)
+            .expect("the parser accepts only these names")
+    })
+}
+
 fn parse_max_image_size(text: &str) -> Result<MaxImageSize, String> {
     export::parse_size(text).map(MaxImageSize)
 }
@@ -235,10 +243,4 @@ fn parse_pointer(text: &str) -> Result<String, String> {
                 .into(),
         ),
     }
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-pub enum Format {
-    Png,
-    Webp,
 }
