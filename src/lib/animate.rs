@@ -26,6 +26,14 @@ use crate::time::{self, Exceeded, Periodic};
 /// Most frames an APNG can hold (`num_frames` is a 31-bit value).
 pub const MAX_FRAMES: usize = (1 << 31) - 1;
 
+/// How many frames are prepared in parallel before being consumed in order:
+/// one per worker thread. Working in batches keeps the extra memory to a few
+/// frames, instead of every frame of an animation at once; larger batches
+/// were measured to add memory without saving time.
+pub(crate) fn parallel_batch() -> usize {
+    rayon::current_num_threads().max(1)
+}
+
 /// True if the resource is rendered as an animation.
 pub fn is_animated(ws: &ResolvedWorksheet, collection: &str, id: &str) -> bool {
     match collection {
@@ -1041,7 +1049,7 @@ impl<'a> Animation<'a> {
         // then runs in order, so the result is the same as rendering one
         // segment at a time.
         let prepared = Prepared::new(self.ws, self.kind);
-        for batch in segments.chunks(crate::encode::parallel_batch()) {
+        for batch in segments.chunks(parallel_batch()) {
             let images: Vec<Image> = batch
                 .par_iter()
                 .map(|&(tick, _)| {

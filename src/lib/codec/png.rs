@@ -9,9 +9,75 @@ use std::collections::{HashMap, HashSet};
 use foldhash::fast::FixedState;
 use rayon::prelude::*;
 
+use crate::animate::Animation;
+use crate::codec::{AnimationCodec, EncodeError, ImageCodec, StillEncoder};
 use crate::delta::{self, Rect};
+use crate::error::Code;
 use crate::model::Rgba;
 use crate::raster::{Image, TRANSPARENT};
+use crate::time;
+
+/// PNG, and APNG for animations.
+pub(crate) struct Png;
+
+impl ImageCodec for Png {
+    fn extension(&self) -> &'static str {
+        "png"
+    }
+
+    fn label(&self) -> &'static str {
+        "PNG"
+    }
+
+    fn max_side(&self) -> u64 {
+        i32::MAX as u64
+    }
+
+    fn stills(&self, images: &[&Image]) -> StillEncoder {
+        let encoding = choose_all(images.iter().copied());
+        Box::new(move |image| still_with(image, encoding.clone()))
+    }
+
+    fn animation(&self) -> Option<&dyn AnimationCodec> {
+        Some(self)
+    }
+}
+
+impl AnimationCodec for Png {
+    /// Every segment can be written as an exact delay.
+    fn check(&self, animation: &Animation, ticks: &[u64]) -> Result<(), (Code, String)> {
+        let Some((tick, len)) = animation.delay_overflow(ticks) else {
+            return Ok(());
+        };
+        let (at_num, at_den) = time::reduced(tick, animation.clock);
+        let (num, den) = time::reduced(len, animation.clock);
+        let rates: Vec<String> = animation.rates.iter().map(u32::to_string).collect();
+        Err((
+            Code::AnimationApngDelay,
+            format!(
+                "a frame at {at_num}/{at_den} s lasts {num}/{den} s, which APNG cannot store exactly (denominator over 65535); it comes from combining the rates {} fps",
+                rates.join(", ")
+            ),
+        ))
+    }
+
+    fn encode(&self, animation: &Animation, scale: u32) -> Result<(Vec<u8>, usize), EncodeError> {
+        let frames: Vec<(Image, Vec<(u16, u16)>)> = animation
+            .frames()
+            .into_iter()
+            .map(|(image, ticks)| {
+                let delays = time::delays(ticks, animation.clock)
+                    .expect("the export plan checked every delay");
+                (image, delays)
+            })
+            .collect();
+        let frames: Vec<ApngFrame> = frames
+            .iter()
+            .flat_map(|(image, delays)| delays.iter().map(move |&delay| ApngFrame { image, delay }))
+            .collect();
+        Ok((apng_scaled(&frames, scale), frames.len()))
+    }
+}
 
 /// Hash maps keyed by color, looked up once or more per pixel. The default
 /// SipHash is built to resist hash flooding, which does not apply to pixels,
@@ -19,14 +85,6 @@ use crate::raster::{Image, TRANSPARENT};
 /// keeps every run identical.
 type ColorMap<V> = HashMap<Rgba, V, FixedState>;
 type ColorSet = HashSet<Rgba, FixedState>;
-
-/// How many frames are prepared in parallel before being consumed in order:
-/// one per worker thread. Working in batches keeps the extra memory to a few
-/// frames, instead of every frame of an animation at once; larger batches
-/// were measured to add memory without saving time.
-pub(crate) fn parallel_batch() -> usize {
-    rayon::current_num_threads().max(1)
-}
 
 /// Most colors an indexed PNG can hold.
 pub const MAX_PALETTE: usize = 256;
@@ -152,14 +210,14 @@ fn configure<W: std::io::Write>(encoder: &mut png::Encoder<W>, encoding: Encodin
 }
 
 /// Encodes `image` as PNG bytes. Same image, same bytes.
-pub fn png(image: &Image) -> Vec<u8> {
-    png_with(image, choose(image))
+pub fn still(image: &Image) -> Vec<u8> {
+    still_with(image, choose(image))
 }
 
 /// Encodes `image` as PNG bytes with a given `encoding`, e.g. one chosen with
 /// [`choose_all`] for several images that must share a palette. An indexed
 /// `encoding` must contain every color of `image`.
-pub fn png_with(image: &Image, encoding: Encoding) -> Vec<u8> {
+pub fn still_with(image: &Image, encoding: Encoding) -> Vec<u8> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, image.width(), image.height());
     let data = configure(&mut encoder, encoding);
@@ -220,19 +278,19 @@ fn encoded_part(prev: Option<&Image>, next: &Image, encoding: &Encoding) -> Enco
         zlib: idat_data(png),
     };
     let Some(prev) = prev else {
-        return source(Rect::full(next), &png_with(next, encoding.clone()));
+        return source(Rect::full(next), &still_with(next, encoding.clone()));
     };
     let Some(rect) = delta::changed_rect(prev, next).map(|r| ffmpeg_safe(r, encoding)) else {
         let unchanged = delta::crop(next, Rect::UNCHANGED);
-        return source(Rect::UNCHANGED, &png_with(&unchanged, encoding.clone()));
+        return source(Rect::UNCHANGED, &still_with(&unchanged, encoding.clone()));
     };
-    let area = png_with(&delta::crop(next, rect), encoding.clone());
+    let area = still_with(&delta::crop(next, rect), encoding.clone());
     let can_mask = match encoding {
         Encoding::Rgba => true,
         Encoding::Indexed { palette, .. } => palette.contains(&TRANSPARENT),
     };
     if can_mask && let Some(masked) = delta::masked(prev, next, rect) {
-        let masked = png_with(&masked, encoding.clone());
+        let masked = still_with(&masked, encoding.clone());
         // Changed area on a tie.
         if masked.len() < area.len() {
             return EncodedPart {

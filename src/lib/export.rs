@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The pixel-perfect Authors
 
-//! Export planning, file naming, writing and the manifest.
+//! Export planning, file naming and writing.
 //!
 //! Rendering runs in two phases: [`plan`] decides every output and collects
 //! all errors without touching the disk; [`write`] renders and writes only a
@@ -12,15 +12,21 @@ use std::path::{Path, PathBuf};
 
 use blake2::{Blake2b, Digest, digest::consts::U8};
 use rayon::prelude::*;
-use serde::Serialize;
 
 use crate::animate::{self, Animation, MAX_FRAMES};
-use crate::error::{Code, Diagnostic};
+use crate::cleanup::{self, Removal, RemoveFailure};
+use crate::codec::EncodeError;
+use crate::error::{Code, Diagnostic, Location};
+use crate::manifest::{self, Problem};
 use crate::model::{ElementSource, Panel, Transform, Transition};
 use crate::raster::{self, Image};
 use crate::semantic::ResolvedWorksheet;
-use crate::webp::{self, WebpError, WebpFrame};
-use crate::{encode, render, time};
+use crate::{render, time};
+
+pub use crate::codec::OutputFormat;
+pub use crate::manifest::{
+    EntryKind, Fraction, Manifest, ManifestEntry, ManifestFrame, ManifestOptions,
+};
 
 /// Collections that can be exported, in worksheet order.
 const COLLECTIONS: [&str; 6] = [
@@ -31,9 +37,6 @@ const COLLECTIONS: [&str; 6] = [
     "scenes",
     "sequences",
 ];
-
-/// Largest image side a PNG can store.
-const MAX_PNG_SIDE: u64 = i32::MAX as u64;
 
 /// Default of `--max-image-size`: 1 GiB of RGBA8 pixels.
 pub const DEFAULT_MAX_IMAGE_SIZE: u64 = 1 << 30;
@@ -101,38 +104,6 @@ pub fn human_size(bytes: u128) -> String {
     format!("{bytes} B")
 }
 
-/// Output file format.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OutputFormat {
-    Png,
-    Webp,
-}
-
-impl OutputFormat {
-    pub fn extension(self) -> &'static str {
-        match self {
-            OutputFormat::Png => "png",
-            OutputFormat::Webp => "webp",
-        }
-    }
-
-    /// Name used in messages.
-    fn label(self) -> &'static str {
-        match self {
-            OutputFormat::Png => "PNG",
-            OutputFormat::Webp => "WebP",
-        }
-    }
-
-    /// Largest image side the format can store.
-    fn max_side(self) -> u64 {
-        match self {
-            OutputFormat::Png => MAX_PNG_SIDE,
-            OutputFormat::Webp => u64::from(webp::MAX_SIDE),
-        }
-    }
-}
-
 /// Options of a render.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderOptions {
@@ -147,6 +118,12 @@ pub struct RenderOptions {
     /// Largest image, in bytes of RGBA8, the engine may build; `None` for no
     /// limit. See [`DEFAULT_MAX_IMAGE_SIZE`].
     pub max_image_size: Option<u64>,
+    /// Export pointers to render instead of the worksheet's `exports`
+    /// (`--id`). A pointer given twice counts once.
+    pub ids: Option<Vec<String>>,
+    /// After the render, delete the files the previous manifest lists and
+    /// the new one does not (`--clean`).
+    pub clean: bool,
 }
 
 /// One resource to write: a file, or a directory of frames.
@@ -165,13 +142,6 @@ pub struct PlannedOutput {
     pub height: u32,
     /// Loop length of an animated resource; `None` for a static image.
     pub loop_seconds: Option<Fraction>,
-}
-
-/// An exact number of seconds, reduced to lowest terms.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct Fraction {
-    pub num: u64,
-    pub den: u64,
 }
 
 /// Everything a render will do.
@@ -200,94 +170,18 @@ impl std::fmt::Display for Notice {
     }
 }
 
-/// The `manifest.json` written next to the outputs, as defined by
-/// `schema/manifest.schema.json`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Manifest {
-    pub options: ManifestOptions,
-    /// One entry per exported resource, sorted by `id`.
-    pub files: Vec<ManifestEntry>,
-}
-
-impl Manifest {
-    /// The entry of the resource with export pointer `id`.
-    pub fn entry(&self, id: &str) -> Option<&ManifestEntry> {
-        let i = self
-            .files
-            .binary_search_by(|e| e.id.as_str().cmp(id))
-            .ok()?;
-        Some(&self.files[i])
-    }
-}
-
-/// The command-line options a render was made with.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ManifestOptions {
-    pub format: &'static str,
-    pub scale: u32,
-    pub safe_build: bool,
-    pub single_frames: bool,
-}
-
-/// How a resource is written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum EntryKind {
-    /// A single still image.
-    Static,
-    /// A single animated image.
-    Animation,
-    /// One still image per frame (`--single-frames`).
-    FrameCollection,
-}
-
-/// Fields are serialized in declaration order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ManifestEntry {
-    /// Export pointer, e.g. `/sprites/hero`.
-    pub id: String,
-    pub kind: EntryKind,
-    /// The file; `None` for a frame collection.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub path: Option<String>,
-    pub width: u32,
-    pub height: u32,
-    /// Frames written, for an animation.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub frame_count: Option<usize>,
-    /// The frame files in playback order, for a frame collection.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub frames: Option<Vec<ManifestFrame>>,
-    /// Loop length in seconds, for animated resources.
-    #[serde(rename = "loop", skip_serializing_if = "Option::is_none")]
-    pub loop_seconds: Option<Fraction>,
-}
-
-/// One frame of a frame collection.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ManifestFrame {
-    pub index: usize,
-    pub path: String,
-    /// How long the frame is shown, in seconds.
-    pub duration: Fraction,
-}
-
-impl ManifestEntry {
-    /// The entry of `output`. `frame_count` and `frames` are filled in when
-    /// the animation is encoded.
-    fn new(output: &PlannedOutput) -> Self {
-        Self {
-            id: output.pointer.clone(),
-            kind: output.kind,
-            path: (output.kind != EntryKind::FrameCollection).then(|| output.path.clone()),
-            width: output.width,
-            height: output.height,
-            frame_count: None,
-            frames: None,
-            loop_seconds: output.loop_seconds,
-        }
+/// The manifest entry of `output`. `frame_count` and `frames` are filled in
+/// when the animation is encoded.
+fn manifest_entry(output: &PlannedOutput) -> ManifestEntry {
+    ManifestEntry {
+        id: output.pointer.clone(),
+        kind: output.kind,
+        path: (output.kind != EntryKind::FrameCollection).then(|| output.path.clone()),
+        width: output.width,
+        height: output.height,
+        frame_count: None,
+        frames: None,
+        loop_seconds: output.loop_seconds,
     }
 }
 
@@ -310,7 +204,7 @@ pub enum RenderError {
     Encode {
         pointer: String,
         #[source]
-        source: WebpError,
+        source: EncodeError,
     },
     /// Writing failed.
     #[error("{}: cannot write: {source}", path.display())]
@@ -566,9 +460,8 @@ fn wide((w, h): (u32, u32)) -> (u64, u64) {
 }
 
 /// Checks the time model of an animated export without rendering it: the loop
-/// fits, the frames fit the size limit and the format's frame count, and, for
-/// APNG, every segment can be written as an exact delay. Returns the loop
-/// length.
+/// fits, the frames fit the size limit and the frame count, and the format can
+/// store its timing. Returns the loop length.
 fn plan_animation(
     ws: &ResolvedWorksheet,
     collection: &str,
@@ -606,37 +499,15 @@ fn plan_animation(
         } else {
             format!(
                 "the animation needs more than {MAX_FRAMES} frames, the {} maximum",
-                options.format.label()
+                options.format.codec().label()
             )
         };
         (Code::AnimationTooManyFrames, message)
     })?;
     // With --single-frames no animated container is written, so its timing
     // limits do not apply.
-    if options.single_frames {
-    } else if options.format == OutputFormat::Webp {
-        let bound = animation.ms_frame_bound(&ticks, webp::MAX_DURATION_MS);
-        if bound > MAX_FRAMES as u128 {
-            return Err((
-                Code::AnimationTooManyFrames,
-                format!(
-                    "the animation may need up to {bound} WebP frames, more than the {MAX_FRAMES} maximum (frames longer than {} ms are split)",
-                    webp::MAX_DURATION_MS
-                ),
-            ));
-        }
-    } else if let Some((tick, len)) = animation.delay_overflow(&ticks) {
-        let (num, den) = time::reduced(len, animation.clock);
-        let rates: Vec<String> = animation.rates.iter().map(u32::to_string).collect();
-        return Err((
-            Code::AnimationApngDelay,
-            format!(
-                "a frame at {}/{} s lasts {num}/{den} s, which APNG cannot store exactly (denominator over 65535); it comes from combining the rates {} fps",
-                time::reduced(tick, animation.clock).0,
-                time::reduced(tick, animation.clock).1,
-                rates.join(", ")
-            ),
-        ));
+    if !options.single_frames {
+        options.format.animation_codec().check(&animation, &ticks)?;
     }
     let (num, den) = time::reduced(animation.loop_len, animation.clock);
     Ok(Fraction { num, den })
@@ -651,6 +522,15 @@ fn seconds_text(f: &Fraction) -> String {
     }
 }
 
+/// Splits an export pointer, `/<collection>/<id>`, into its collection and
+/// its id, which can contain `/`. `None` if it has another form or the
+/// collection cannot be exported.
+pub fn split_pointer(pointer: &str) -> Option<(&'static str, &str)> {
+    let (collection, id) = pointer.strip_prefix('/')?.split_once('/')?;
+    let collection = COLLECTIONS.iter().find(|&&c| c == collection)?;
+    (!id.is_empty()).then_some((*collection, id))
+}
+
 /// Decides every output of a render, or returns every problem found.
 pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec<Diagnostic>> {
     let mut diagnostics = Vec::new();
@@ -658,17 +538,38 @@ pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec
 
     // Selection: (collection, id). Every collection is exportable.
     let mut selected: Vec<(&'static str, String)> = Vec::new();
-    match &ws.model.exports {
-        Some(exports) => {
+    match (&options.ids, &ws.model.exports) {
+        (Some(ids), _) => {
+            let mut seen = HashSet::new();
+            for pointer in ids.iter().filter(|p| seen.insert(p.as_str())) {
+                match split_pointer(pointer) {
+                    Some((collection, id)) if locate(ws, collection, id).is_some() => {
+                        selected.push((collection, id.to_owned()));
+                    }
+                    _ => {
+                        let mut data = serde_json::Map::new();
+                        data.insert("id".into(), pointer.clone().into());
+                        diagnostics.push(
+                            Diagnostic::new(
+                                Code::ExportUnknownId,
+                                Location::Unknown,
+                                format!("--id {pointer}: the worksheet has no such resource"),
+                            )
+                            .with_data(data),
+                        );
+                    }
+                }
+            }
+        }
+        (None, Some(exports)) => {
             for pointer in exports {
-                let (collection, id) = pointer[1..].split_once('/').unwrap_or_default();
-                let Some(&collection) = COLLECTIONS.iter().find(|&&c| c == collection) else {
+                let Some((collection, id)) = split_pointer(pointer) else {
                     continue; // unreachable after validation
                 };
                 selected.push((collection, id.to_owned()));
             }
         }
-        None => {
+        (None, None) => {
             for collection in COLLECTIONS {
                 for id in collection_ids(ws, collection) {
                     selected.push((collection, id.to_owned()));
@@ -726,20 +627,14 @@ pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec
             u64::from(w) * u64::from(options.scale),
             u64::from(h) * u64::from(options.scale),
         );
-        let max_side = options.format.max_side();
+        let max_side = options.format.codec().max_side();
         if sw > max_side || sh > max_side {
-            let hint = match options.format {
-                OutputFormat::Png => String::new(),
-                OutputFormat::Webp => {
-                    format!(" (at most {max_side} pixels per side); PNG has no such limit")
-                }
-            };
             diagnostics.push(Diagnostic::at(
                 Code::RenderFormatSize,
                 id_pointer,
                 format!(
-                    "scaled image {sw}x{sh} is too large for {}{hint}",
-                    options.format.label()
+                    "scaled image {sw}x{sh} is too large for {} (at most {max_side} pixels per side)",
+                    options.format.codec().label()
                 ),
             ));
             continue;
@@ -850,52 +745,9 @@ pub fn image(ws: &ResolvedWorksheet, output: &PlannedOutput, scale: u32) -> Imag
     render::resource(ws, output.collection, &output.id).upscale(scale)
 }
 
-/// Renders an animated output and encodes it in `format`; returns the bytes
-/// and the number of frames written.
-pub fn animation_bytes(
-    ws: &ResolvedWorksheet,
-    output: &PlannedOutput,
-    scale: u32,
-    format: OutputFormat,
-) -> Result<(Vec<u8>, usize), WebpError> {
-    let animation = Animation::new(ws, output.collection, &output.id)
-        .expect("the export plan checked the time model");
-    if format == OutputFormat::Webp {
-        // Frames stay at their size before scaling: the encoder upscales
-        // each one inside its own job.
-        let frames: Vec<(Image, u128)> = animation.ms_frames();
-        let webp_frames: Vec<WebpFrame> = frames
-            .iter()
-            .map(|(image, duration_ms)| WebpFrame {
-                image,
-                duration_ms: *duration_ms,
-            })
-            .collect();
-        return webp::animated_scaled(&webp_frames, scale);
-    }
-    let frames: Vec<(Image, Vec<(u16, u16)>)> = animation
-        .frames()
-        .into_iter()
-        .map(|(image, ticks)| {
-            let delays =
-                time::delays(ticks, animation.clock).expect("the export plan checked every delay");
-            (image, delays)
-        })
-        .collect();
-    let apng_frames: Vec<encode::ApngFrame> = frames
-        .iter()
-        .flat_map(|(image, delays)| {
-            delays
-                .iter()
-                .map(move |&delay| encode::ApngFrame { image, delay })
-        })
-        .collect();
-    Ok((encode::apng_scaled(&apng_frames, scale), apng_frames.len()))
-}
-
 /// Builds the manifest of a plan. `frames` is filled in by [`write`].
 pub fn manifest(plan: &Plan, options: &RenderOptions) -> Manifest {
-    let mut files: Vec<ManifestEntry> = plan.outputs.iter().map(ManifestEntry::new).collect();
+    let mut files: Vec<ManifestEntry> = plan.outputs.iter().map(manifest_entry).collect();
     files.sort_by(|a, b| a.id.cmp(&b.id));
     Manifest {
         options: ManifestOptions {
@@ -919,25 +771,17 @@ fn write_frames(
     let animation = Animation::new(ws, output.collection, &output.id)
         .expect("the export plan checked the time model");
     let frames = animation.exact_frames();
-    // One color space for the whole collection: PNG frames share the encoding
-    // (and palette) chosen from all frames together, as APNG does. Upscaling
-    // adds no colors, so the unscaled frames are enough.
-    let shared = encode::choose_all(frames.iter().map(|(image, _)| image));
+    // One color space for the whole collection, as in an animated file.
+    let images: Vec<&Image> = frames.iter().map(|(image, _)| image).collect();
+    let encode = options.format.codec().stills(&images);
     let ext = options.format.extension();
-    let encode = |image: &Image| {
-        let image = image.upscale(options.scale);
-        match options.format {
-            OutputFormat::Png => encode::png_with(&image, shared.clone()),
-            OutputFormat::Webp => webp::still(&image),
-        }
-    };
     let mut out = Vec::with_capacity(frames.len());
     // Frames are encoded in parallel, batch by batch, and written in order.
     let indexed: Vec<(usize, &(Image, u64))> = frames.iter().enumerate().collect();
-    for batch in indexed.chunks(encode::parallel_batch()) {
+    for batch in indexed.chunks(animate::parallel_batch()) {
         let encoded: Vec<Vec<u8>> = batch
             .par_iter()
-            .map(|(_, (image, _))| encode(image))
+            .map(|(_, (image, _))| encode(&image.upscale(options.scale)))
             .collect();
         for (&(index, (_, ticks)), bytes) in batch.iter().zip(encoded) {
             let path = format!("{}/{}.{ext}", output.path, frame_name(index, frames.len()));
@@ -1026,7 +870,12 @@ fn write_counted(
                 continue;
             }
             EntryKind::Animation => {
-                let (bytes, frames) = animation_bytes(ws, output, options.scale, options.format)
+                let animation = Animation::new(ws, output.collection, &output.id)
+                    .expect("the export plan checked the time model");
+                let (bytes, frames) = options
+                    .format
+                    .animation_codec()
+                    .encode(&animation, options.scale)
                     .map_err(|source| RenderError::Encode {
                         pointer: output.pointer.clone(),
                         source,
@@ -1034,18 +883,16 @@ fn write_counted(
                 manifest.files[entry].frame_count = Some(frames);
                 bytes
             }
-            EntryKind::Static => match options.format {
-                OutputFormat::Png => encode::png(&image(ws, output, options.scale)),
-                OutputFormat::Webp => webp::still(&image(ws, output, options.scale)),
-            },
+            EntryKind::Static => {
+                let image = image(ws, output, options.scale);
+                options.format.codec().still(&image)
+            }
         };
         counts.add(write_file(&options.output_path.join(&output.path), &bytes)?);
     }
-    let mut json = serde_json::to_string_pretty(&manifest).expect("manifest serializes");
-    json.push('\n');
     counts.add(write_file(
-        &options.output_path.join("manifest.json"),
-        json.as_bytes(),
+        &options.output_path.join(manifest::FILE_NAME),
+        manifest.to_json().as_bytes(),
     )?);
     Ok((manifest, counts))
 }
@@ -1059,6 +906,23 @@ pub struct RenderReport {
     pub written: usize,
     /// Files that already had exactly the new content and were left untouched.
     pub unchanged: usize,
+    /// Why `--clean` did not clean, if it could not.
+    pub clean_skipped: Option<CleanSkipped>,
+    /// Deleted by `--clean`: files sorted by path, then the directories they
+    /// left empty, deepest first.
+    pub removed: Vec<PathBuf>,
+    /// What `--clean` could not delete.
+    pub remove_failures: Vec<RemoveFailure>,
+}
+
+/// Why a render with `--clean` deleted nothing: it has no usable list of the
+/// files of the previous render.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CleanSkipped {
+    /// The output path has no manifest.
+    NoManifest,
+    /// The manifest cannot be used.
+    InvalidManifest(Problem),
 }
 
 /// Plans and writes a render.
@@ -1069,17 +933,36 @@ pub fn render(
     render_report(ws, options).map(|r| (r.plan, r.manifest))
 }
 
-/// Plans and writes a render, reporting how many files were written.
+/// Plans and writes a render, then cleans up after the previous one if
+/// asked to, reporting what was written and deleted.
 pub fn render_report(
     ws: &ResolvedWorksheet,
     options: &RenderOptions,
 ) -> Result<RenderReport, RenderError> {
     let plan = plan(ws, options).map_err(RenderError::Plan)?;
+    // Read before writing: the new manifest replaces the previous one.
+    let (previous, clean_skipped) =
+        match options.clean.then(|| manifest::read(&options.output_path)) {
+            None => (None, None),
+            Some(Ok(Some(paths))) => (Some(paths), None),
+            Some(Ok(None)) => (None, Some(CleanSkipped::NoManifest)),
+            Some(Err(problem)) => (None, Some(CleanSkipped::InvalidManifest(problem))),
+        };
     let (manifest, counts) = write_counted(ws, &plan, options)?;
+    let Removal { removed, failures } = previous.map_or_else(Removal::default, |previous| {
+        let current = manifest.paths();
+        let stale = previous
+            .iter()
+            .filter(|p| !current.contains(p) && !p.eq_ignore_ascii_case(manifest::FILE_NAME));
+        cleanup::remove(&options.output_path, stale.map(PathBuf::from))
+    });
     Ok(RenderReport {
         plan,
         manifest,
         written: counts.written,
         unchanged: counts.unchanged,
+        clean_skipped,
+        removed,
+        remove_failures: failures,
     })
 }

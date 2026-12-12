@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The pixel-perfect Authors
 
-//! The `validate`, `render`, `import` and `skill` commands.
+//! The `validate`, `render`, `import`, `skill` and `schema` commands;
+//! `prune` is in `tests/prune.rs`.
 
 mod common;
 #[path = "common/images.rs"]
@@ -9,6 +10,7 @@ mod images;
 
 use assert_cmd::Command;
 use common::fixture;
+use pixel_perfect::export::OutputFormat;
 
 fn cli() -> Command {
     Command::cargo_bin("pixel-perfect").unwrap()
@@ -290,6 +292,33 @@ fn render_over_the_size_limit_is_an_invalid_plan() {
         "{stderr}"
     );
     assert!(!out.exists());
+}
+
+#[test]
+fn format_accepts_every_output_format() {
+    let dir = tempfile::tempdir().unwrap();
+    let sheet = worksheet_file(dir.path(), SHEET);
+    let render = |format: &str| {
+        cli()
+            .arg("render")
+            .arg(&sheet)
+            .arg("-o")
+            .arg(dir.path().join("out"))
+            .args(["--format", format])
+            .output()
+            .unwrap()
+    };
+    let names = OutputFormat::ALL.map(OutputFormat::extension);
+    for name in names {
+        assert_eq!(render(name).status.code(), Some(0), "{name}");
+        let image = dir.path().join(format!("out/sprites/hero.{name}"));
+        assert!(image.is_file(), "{name}");
+    }
+    let out = render("gif");
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    let expected = format!("[possible values: {}]", names.join(", "));
+    assert!(stderr.contains(&expected), "{stderr}");
 }
 
 #[test]
@@ -611,6 +640,8 @@ fn render_and_watch_accept_the_same_options() {
         "--safe-build",
         "--single-frames",
         "--max-image-size",
+        "--id",
+        "--clean",
     ] {
         assert!(render.iter().any(|f| f == flag), "render lacks {flag}");
     }
@@ -926,4 +957,175 @@ fn skill_install_in_json() {
         serde_json::json!({ "written": 5, "unchanged": 0 })
     );
     assert_eq!(lines[0]["extendedData"]["command"], "skill");
+}
+
+// `schema`
+
+#[test]
+fn schema_prints_the_files_of_the_schema_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    for (args, file) in [
+        (&["schema"][..], "worksheet"),
+        (&["schema", "worksheet"], "worksheet"),
+        (&["schema", "manifest"], "manifest"),
+        (&["schema", "logging"], "logging"),
+    ] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("schema/{file}.schema.json"));
+        cli()
+            .current_dir(dir.path())
+            .args(args)
+            .assert()
+            .code(0)
+            .stderr("")
+            .stdout(std::fs::read(path).unwrap());
+    }
+}
+
+#[test]
+fn schema_with_an_unknown_name() {
+    let out = cli()
+        .args(["schema", "palette"])
+        .assert()
+        .code(2)
+        .stdout("")
+        .get_output()
+        .clone();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    for name in ["worksheet", "manifest", "logging"] {
+        assert!(stderr.contains(name), "{stderr}");
+    }
+}
+
+#[test]
+fn schema_in_json_keeps_standard_output() {
+    let text = cli().arg("schema").output().unwrap().stdout;
+    let out = cli()
+        .args(["schema", "--log-format", "json"])
+        .assert()
+        .code(0)
+        .stdout(text)
+        .get_output()
+        .clone();
+    let lines = common::log_lines(&out.stderr, true);
+    assert_eq!(common::log_codes(&lines), ["PP-000001", "PP-000002"]);
+    assert_eq!(lines[0]["extendedData"]["command"], "schema");
+}
+
+#[test]
+fn schema_is_the_one_of_the_installed_skill() {
+    let dir = tempfile::tempdir().unwrap();
+    cli()
+        .args(["skill", "--install"])
+        .arg(dir.path())
+        .assert()
+        .code(0);
+    let installed = dir
+        .path()
+        .join("pixel-perfect/references/worksheet.schema.json");
+    cli()
+        .arg("schema")
+        .assert()
+        .stdout(std::fs::read(installed).unwrap());
+}
+
+// `--id` and `--clean`
+
+/// [`SHEET`] with sprite `hero` called `id`.
+fn sheet_with(id: &str) -> String {
+    SHEET.replace("\"hero\"", &format!("\"{id}\""))
+}
+
+/// Runs `render sheet.json -o out` with `args` in `dir`: the exit code and
+/// standard error.
+fn render_in(dir: &std::path::Path, args: &[&str]) -> (i32, String) {
+    let out = cli()
+        .current_dir(dir)
+        .args(["render", "sheet.json", "-o", "out"])
+        .args(args)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap().replace('\\', "/");
+    (out.status.code().unwrap(), stderr)
+}
+
+#[test]
+fn render_unknown_id_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    worksheet_file(dir.path(), SHEET);
+    let args = ["--id", "/sprites/hero", "--id", "/sprites/dragon"];
+    let (code, stderr) = render_in(dir.path(), &args);
+    assert_eq!(code, 1);
+    assert!(
+        stderr.starts_with("sheet.json: ") && stderr.contains("/sprites/dragon"),
+        "{stderr}"
+    );
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+    assert!(!dir.path().join("out").exists());
+}
+
+#[test]
+fn render_id_and_clean_usage_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    worksheet_file(dir.path(), SHEET);
+    assert_eq!(render_in(dir.path(), &[]).0, 0);
+    worksheet_file(dir.path(), &sheet_with("knight"));
+    let before = tree_bytes(dir.path());
+    for args in [
+        &["--id", "sprites/knight"][..],
+        &["--id", "/palettes/p"],
+        &["--id", "/sprites/"],
+        &["--clean", "--id", "/sprites/knight"],
+    ] {
+        assert_eq!(render_in(dir.path(), args).0, 2, "{args:?}");
+    }
+    assert_eq!(tree_bytes(dir.path()), before);
+}
+
+#[test]
+fn render_clean_reports_what_it_removes() {
+    let dir = tempfile::tempdir().unwrap();
+    let render = |id: &str| {
+        worksheet_file(dir.path(), &sheet_with(id));
+        render_in(dir.path(), &["--clean"])
+    };
+    let first = "no previous manifest at out/manifest.json; nothing to clean\n";
+    assert_eq!(render("hero"), (0, first.to_owned()));
+    let second = "removed out/sprites/hero.png\n";
+    assert_eq!(render("knight"), (0, second.to_owned()));
+    assert_eq!(render("knight"), (0, String::new()));
+
+    let manifest = dir.path().join("out/manifest.json");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(&manifest, text.replace("\"sprites/", "\"../")).unwrap();
+    let (code, stderr) = render("coin");
+    assert_eq!(code, 0);
+    assert!(
+        stderr.starts_with(
+            "warning: out/manifest.json: /files/0/path: \
+             cannot use the previous manifest, nothing cleaned: "
+        ),
+        "{stderr}"
+    );
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+    assert!(dir.path().join("out/sprites/knight.png").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn render_clean_that_cannot_remove_a_file_succeeds() {
+    let dir = tempfile::tempdir().unwrap();
+    worksheet_file(dir.path(), SHEET);
+    std::fs::create_dir_all(dir.path().join("out")).unwrap();
+    std::fs::create_dir(dir.path().join("elsewhere")).unwrap();
+    std::os::unix::fs::symlink("../elsewhere", dir.path().join("out/sprites")).unwrap();
+    assert_eq!(render_in(dir.path(), &["--clean"]).0, 0);
+    worksheet_file(dir.path(), &sheet_with("knight"));
+    let (code, stderr) = render_in(dir.path(), &["--clean"]);
+    assert_eq!(code, 0);
+    assert_eq!(
+        stderr,
+        "warning: cannot remove out/sprites/hero.png: out/sprites is a symbolic link\n"
+    );
+    assert!(dir.path().join("elsewhere/hero.png").is_file());
 }

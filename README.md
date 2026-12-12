@@ -46,11 +46,26 @@ pixel-perfect render hero.json --output-path out --scale 4
 pixel-perfect watch hero.json -o out --scale 4
 ```
 
+`prune` deletes every image of an output directory that its `manifest.json`
+does not list, after asking (`render --clean` deletes only the stale files of
+the previous render):
+
+```sh
+pixel-perfect prune out
+```
+
 `import` adds an existing PNG to a worksheet as a new palette and sprite,
 exactly, editing the file by insertion only:
 
 ```sh
 pixel-perfect import art.yaml coin.png --id coin
+```
+
+`schema` prints the JSON Schema of worksheets, of the manifest or of the log
+messages:
+
+```sh
+pixel-perfect schema manifest
 ```
 
 `skill` prints, or installs, a skill that teaches coding agents to use
@@ -65,7 +80,8 @@ error or a file that cannot be read or written (details for each command,
 including `watch`, in Usage).
 
 - [Usage](docs/usage.md): every option of every command, the manifest,
-  single frames, WebP, animation timing, sequences, watch and import.
+  single frames, cleanup, WebP, animation timing, sequences, watch, prune,
+  import and schema.
 - [Automation](docs/automation.md): `--log-format json` and its stable
   message codes, reading the manifest from a tool, and the agent skill.
 

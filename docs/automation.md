@@ -35,12 +35,14 @@ Each message has:
 - `domain` and `title`: a readable group and name, such as `sprite` and
   `row-width`. They describe the code, but may change between versions:
   match on `code`, never on these.
-- `level`: `error`, `warn` or `info`.
+- `level`: `error`, `warn` or `info`. A `warn` message is a problem that does
+  not change the exit code, such as a stale file that cannot be deleted.
 - `message`: the same text as in `human` mode, without the file and
   location. It may be reworded at any time.
 - `position`, when the message is about a file: `file`, and either `pointer`
-  (a JSON Pointer into the worksheet, `""` for the root) or `line` and
-  `column`.
+  (a JSON Pointer into that file, `""` for the root) or `line` and
+  `column`. The file is usually the worksheet, but not always: the messages
+  about an invalid manifest point into `manifest.json`.
 - `extendedData`, when the code has structured data, listed below.
 
 The first line starts the command and the last one ends it (see
@@ -53,11 +55,13 @@ render: write errors on standard error are ignored.
 | `PP-000001` | `version` of the engine, and `command`. |
 | `PP-000002` | `exitCode`, and the number of `errors` and `warnings` written before it. |
 | `PP-00000A` | `keyword`: the JSON Schema keyword that failed (`required`, `type`, …). |
-| `PP-000020` | `written`, `unchanged` (files, `manifest.json` included), `manifest` (its path), `durationMs`, and `index` for `watch`. |
+| `PP-000020` | `written`, `unchanged` (files, `manifest.json` included), `manifest` (its path), `durationMs`, `removed` with `--clean`, and `index` for `watch`. |
 | `PP-000021` | `problems` reported by the render, and `index` for `watch`. It summarizes errors already counted, so `run/end` does not count it. |
 | `PP-000025` | `loop` and `duration`, as fractions `{ "num", "den" }`. |
 | `PP-00002E` | `added` (pointers), `width`, `height`, `colors`, `dryRun`. |
 | `PP-000039` | `written`, `unchanged` (files). |
+| `PP-00003E` | `id`: the `--id` pointer that names no resource. |
+| `PP-000042` | `removed`, `failed` (files and directories). |
 | `PP-FFFFFF` | `location` of the panic in the source, as `file:line:column`. |
 
 To stay compatible with later versions, a consumer must identify messages by
@@ -94,7 +98,8 @@ once for `render`, once per render for `watch`.
 - `render/completed` has `written` and `unchanged` (file counts, including
   `manifest.json`),
   `manifest` (the path of `manifest.json`, under `--output-path` as given)
-  and `durationMs`.
+  and `durationMs`. With `--clean` it also has `removed`, the number of files
+  and directories deleted.
 - `render/failed` has `problems`, the number of error messages of that
   render. It is a summary, not a new problem.
 - With `watch`, both also have `index`, the render number, 1 for the render
@@ -102,6 +107,32 @@ once for `render`, once per render for `watch`.
 
 In `human` mode `render` prints nothing on success; `render/completed` exists
 only in JSON.
+
+### Cleanup messages
+
+`render --clean`, `watch --clean` and `prune` report what they delete the same
+way: one `clean/removed` (`PP-00003A`) per file, sorted by path, then one per
+directory left empty, with the path in `position.file`. Anything that cannot
+be deleted gives `clean/remove-failed` (`PP-00003D`), a warning: the others
+are still deleted and the exit code does not change.
+
+With `--clean`, these lines come before the `render/completed` of that render.
+When there is no usable list of the previous files, one of these comes first,
+nothing is deleted, and the render succeeds:
+
+- `clean/no-manifest` (`PP-00003B`): the output path has no manifest yet;
+- `clean/invalid-manifest` (`PP-00003C`), a warning: the manifest cannot be
+  read or is not valid. `position` is the manifest, with the `pointer` of the
+  node at fault when there is one.
+
+`prune` ends with `prune/completed` (`PP-000042`), whose `position.file` is
+the directory and `extendedData` is `{ "removed", "failed" }`. It cannot ask
+for confirmation with `--log-format json`: when there is something to delete,
+it needs `--force`, and without it deletes nothing and fails with
+`prune/confirmation-required` (`PP-000043`) and exit code 2. A directory with
+no manifest (`PP-00003F`) or an invalid one (`PP-000040`) is an error with
+exit code 1. `prune/declined` (`PP-000041`) is the answer "no" to the question
+`prune` asks in a terminal, so it never appears in JSON.
 
 ### Import messages
 
@@ -201,6 +232,16 @@ is still reported, and the command carries on as it would without
 | `PP-000037` | `import` | `unsupported-layout` | error | A worksheet layout the importer will not edit. |
 | `PP-000038` | `import` | `verification-failed` | error | A check before writing failed. |
 | `PP-000039` | `skill` | `installed` | info | The skill was installed (see [Using pixel-perfect from an agent](#using-pixel-perfect-from-an-agent)). |
+| `PP-00003A` | `clean` | `removed` | info | `--clean` or `prune` deleted a file or removed an empty directory (see [Cleanup messages](#cleanup-messages)). |
+| `PP-00003B` | `clean` | `no-manifest` | info | `--clean` found no previous manifest, so nothing is deleted. |
+| `PP-00003C` | `clean` | `invalid-manifest` | warn | `--clean` cannot use the previous manifest, so nothing is deleted. The render still succeeds. |
+| `PP-00003D` | `clean` | `remove-failed` | warn | `--clean` or `prune` cannot delete a file or directory. The command still succeeds. |
+| `PP-00003E` | `export` | `unknown-id` | error | An `--id` pointer that names no resource. |
+| `PP-00003F` | `prune` | `no-manifest` | error | The directory given to `prune` has no `manifest.json`. |
+| `PP-000040` | `prune` | `invalid-manifest` | error | The manifest of the directory given to `prune` is not valid. |
+| `PP-000041` | `prune` | `declined` | info | `prune` was not confirmed, so nothing is deleted. |
+| `PP-000042` | `prune` | `completed` | info | `prune` finished (see [Cleanup messages](#cleanup-messages)). |
+| `PP-000043` | `prune` | `confirmation-required` | error | `prune` has files to delete but cannot ask, and `--force` is not given. |
 | `PP-FFFFFF` | `internal` | `panic` | error | The engine panicked: a bug, not a problem of the input (see [Panics](#panics)). |
 
 ## Reading the manifest
@@ -209,9 +250,12 @@ Every render writes `<output-path>/manifest.json`, the list of the files it
 wrote with their sizes, frames and loop lengths, defined by
 [`schema/manifest.schema.json`](../schema/manifest.schema.json). A tool
 should find its files there rather than in the directory listing, since
-files from earlier renders are never deleted. Its format and compatibility
+files from earlier renders are deleted only with
+[`--clean`](usage.md#cleanup). With `--id`, it lists only the selected
+resources. Its format and compatibility
 rules are described in [Usage](usage.md#render), and its path is in the
-`extendedData.manifest` of the `PP-000020` message.
+`extendedData.manifest` of the `PP-000020` message. `pixel-perfect schema
+manifest` prints the schema, for a tool that validates what it reads.
 
 ## Using pixel-perfect from an agent
 

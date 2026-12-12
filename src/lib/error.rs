@@ -157,6 +157,16 @@ codes! {
     ImportUnsupportedLayout = ("PP-000037", "import", "unsupported-layout", Error),
     ImportVerificationFailed = ("PP-000038", "import", "verification-failed", Error),
     SkillInstalled = ("PP-000039", "skill", "installed", Info),
+    CleanRemoved = ("PP-00003A", "clean", "removed", Info),
+    CleanNoManifest = ("PP-00003B", "clean", "no-manifest", Info),
+    CleanInvalidManifest = ("PP-00003C", "clean", "invalid-manifest", Warn),
+    CleanRemoveFailed = ("PP-00003D", "clean", "remove-failed", Warn),
+    ExportUnknownId = ("PP-00003E", "export", "unknown-id", Error),
+    PruneNoManifest = ("PP-00003F", "prune", "no-manifest", Error),
+    PruneInvalidManifest = ("PP-000040", "prune", "invalid-manifest", Error),
+    PruneDeclined = ("PP-000041", "prune", "declined", Info),
+    PruneCompleted = ("PP-000042", "prune", "completed", Info),
+    PruneConfirmationRequired = ("PP-000043", "prune", "confirmation-required", Error),
     InternalPanic = ("PP-FFFFFF", "internal", "panic", Error),
 }
 

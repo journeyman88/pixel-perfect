@@ -60,6 +60,7 @@ before running again: all the errors of a stage are reported together.
 | `PP-000019` | `time/overlap` | Two `moveTo` on the same element or layer overlap in time. | Make the second start at or after the end of the first. |
 | `PP-00001A` | `transform/crop-bounds` | A `crop` `area` that does not fit in the image as it is at that point of the transform chain. | Fit `[x, y, width, height]` inside the image; earlier transforms change its size. |
 | `PP-00001B` | `export/unresolved` | An `exports` pointer names no resource. | Write `/<list>/<id>` with an existing `id`. |
+| `PP-00003E` | `export/unknown-id` | An `--id` option names no resource; `extendedData.id` is the pointer given. | Correct the command line, not the worksheet: `--id /<list>/<id>` with an existing `id`. |
 | `PP-00001C` | `render/image-too-large` | An image over `--max-image-size` (default 1 GiB), usually from a size typo or a huge `scale` or `tile`. | Check the sizes named in `message`; raise `--max-image-size` only if the size is intended. |
 | `PP-00001D` | `render/format-size` | An image too large for the output format, such as a WebP side over 16384 after `--scale`. | Lower `--scale`, or render as PNG. |
 | `PP-00001E` | `render/unsafe-id` | An id that is not a portable file name: it contains `/ \ : * ? " < > |` or a control character, ends with a dot or a space, or is `.` or `..`. | Rename it with letters, digits, `-` and `_`, or render with `--safe-build`. |
@@ -75,6 +76,11 @@ Messages of level `info` need no fix:
 |---|---|---|
 | `PP-000025` | `sequence/longer-loop` | A sequence loops longer than its `duration` because of its animated layers; `extendedData` has `loop` and `duration`. Make the layers' loops divide the sequence's `duration` if that is not intended. |
 | `PP-000020` | `render/completed` | The render succeeded; `extendedData.manifest` is the path of `manifest.json`. |
+
+With `--clean`, messages of level `warn` do not fail the render: `PP-00003C`
+(`clean/invalid-manifest`) means that the previous manifest cannot be used, so
+stale files were kept this time; `PP-00003D` (`clean/remove-failed`) names a
+stale file that could not be deleted.
 
 Errors outside the worksheet: `PP-000026` (`input/unreadable`) and
 `PP-000027` (`input/unsupported-extension`) for a missing file or an

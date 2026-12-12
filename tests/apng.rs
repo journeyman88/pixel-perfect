@@ -7,7 +7,7 @@
 mod images;
 
 use images::{chunk_data, chunks, decode, decode_apng, header};
-use pixel_perfect::encode::{self, ApngFrame, Encoding};
+use pixel_perfect::codec::png::{self, ApngFrame, Encoding};
 use pixel_perfect::model::Rgba;
 use pixel_perfect::raster::{Image, TRANSPARENT};
 
@@ -25,7 +25,7 @@ fn apng(images: &[Image], delays: &[(u16, u16)]) -> Vec<u8> {
         .zip(delays)
         .map(|(image, &delay)| ApngFrame { image, delay })
         .collect();
-    encode::apng(&frames)
+    png::apng(&frames)
 }
 
 // APNG structure
@@ -83,7 +83,7 @@ fn transparent_pixel_over_an_opaque_one() {
 fn shared_palette() {
     let frames = [image(&[R, G]), image(&[G, B])];
     assert_eq!(
-        encode::choose_all(&frames),
+        png::choose_all(&frames),
         Encoding::Indexed {
             palette: vec![R, G, B],
             transparent: 0,
@@ -107,7 +107,7 @@ fn translucent_colors_first_across_frames() {
         palette,
         transparent,
         ..
-    } = encode::choose_all(&frames)
+    } = png::choose_all(&frames)
     else {
         panic!("indexed")
     };
@@ -123,7 +123,7 @@ fn colors_spread_over_frames() {
             image(&pixels)
         })
         .collect();
-    assert_eq!(encode::choose_all(&frames), Encoding::Rgba);
+    assert_eq!(png::choose_all(&frames), Encoding::Rgba);
     let data = apng(&frames, &[(1, 3); 3]);
     let (_, _, depth, color_type) = header(&data);
     assert_eq!((depth, color_type), (8, 6));

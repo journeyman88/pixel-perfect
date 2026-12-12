@@ -14,11 +14,11 @@ other capabilities.
 ### Requirement: Log format option
 The CLI SHALL accept a global option `--log-format <human|json>`, with default
 `human`, before or after the subcommand name, for every subcommand
-(`validate`, `render`, `watch`, `import`, `skill`).
+(`validate`, `render`, `watch`, `import`, `skill`, `schema`, `prune`).
 
 With `human`, every message SHALL be printed exactly as the requirements of
-`worksheet-loading`, `png-export`, `sequences`, `watch-command` and
-`png-import` describe, byte for byte as without the option.
+`worksheet-loading`, `png-export`, `sequences`, `watch-command`,
+`png-import`, `schema-command` and `prune-command` describe, byte for byte as without the option.
 
 With `json`, every message the CLI writes to standard error SHALL be written
 instead as one JSON object on its own line, terminated by `\n`, with no other
@@ -76,13 +76,17 @@ mode displays it.
 - **WHEN** `validate`, `render` and `import` run with `--log-format json` on a valid input, an invalid worksheet and a missing file
 - **THEN** each exits with the code it has in `human` mode (0, 1 and 2)
 
+#### Scenario: Schema command in JSON
+- **WHEN** `pixel-perfect schema --log-format json` runs
+- **THEN** standard output is the worksheet schema, unchanged, and standard error has only `run/start` and `run/end`
+
 ### Requirement: Message fields
 Every JSON message SHALL have the fields required by the schema, used as
 follows:
 
 - `level`: `error` for a problem that makes the command fail or that a
   worksheet must fix, `warn` for a problem that does not change the exit
-  code, `info` for everything else. No message currently has level `warn`.
+  code, `info` for everything else.
 - `code`: the kind of message, the only identifier that is stable across
   versions (see "Stable codes").
 - `domain`: the group the kind belongs to (`sprite`, `render`, `import`, …).
@@ -93,8 +97,9 @@ follows:
   counterpart (`run/start`, `render/completed` from `render`, `run/end`)
   SHALL have a short English text.
 - `position`, present when the message concerns a file: `file` is the path as
-  given on the command line; `pointer` is a JSON Pointer into the worksheet
-  data model, `""` for the root, when the location is a node; `line` and
+  given on the command line; `pointer` is a JSON Pointer, `""` for the root,
+  when the location is a node: into the worksheet data model for a
+  worksheet, into the JSON document for another file such as a manifest; `line` and
   `column` (1-based) when the location is a position in the source text.
   When only the file is known, `position` has `file` alone. Messages that
   concern no file SHALL NOT have `position`.
@@ -243,6 +248,17 @@ The codes SHALL be:
 | `PP-000036` | `import` | `color-not-in-palette` | error | With `--palette`, a color of the PNG missing from it. |
 | `PP-000037` | `import` | `unsupported-layout` | error | A worksheet layout the importer will not edit. |
 | `PP-000038` | `import` | `verification-failed` | error | A check before writing failed. |
+| `PP-000039` | `skill` | `installed` | info | The skill was installed (see the agent-skill capability). |
+| `PP-00003A` | `clean` | `removed` | info | `--clean` or `prune` deleted a file or removed an empty directory. `position`: the path. |
+| `PP-00003B` | `clean` | `no-manifest` | info | `--clean` found no previous manifest; nothing is deleted. `position`: the manifest path. |
+| `PP-00003C` | `clean` | `invalid-manifest` | warn | `--clean` cannot use the previous manifest (unreadable, not JSON, not valid against the manifest schema, or a path that leaves the output path), so nothing is deleted; the render still succeeds. |
+| `PP-00003D` | `clean` | `remove-failed` | warn | `--clean` or `prune` cannot delete a file or directory; the command still succeeds. `position`: the path. |
+| `PP-00003E` | `export` | `unknown-id` | error | An `--id` pointer that names no resource. `extendedData`: `id`, the pointer. |
+| `PP-00003F` | `prune` | `no-manifest` | error | The directory given to `prune` has no `manifest.json`. `position`: the manifest path. |
+| `PP-000040` | `prune` | `invalid-manifest` | error | The manifest given to `prune` is not JSON, not valid against the manifest schema, or has a path that leaves the directory. |
+| `PP-000041` | `prune` | `declined` | info | The user did not confirm `prune`; nothing is deleted. |
+| `PP-000042` | `prune` | `completed` | info | `prune` finished (see the prune-command capability). `extendedData`: `removed`, `failed`. |
+| `PP-000043` | `prune` | `confirmation-required` | error | `prune` has files to delete but cannot ask (no terminal, or `--log-format json`) and `--force` is not given. |
 | `PP-FFFFFF` | `internal` | `panic` | error | The engine panicked: a bug, not a problem of the input (see "Panics"). |
 
 Every message the CLI writes SHALL have exactly one code from this table, or
@@ -268,6 +284,14 @@ the table gives.
 #### Scenario: Every code covered
 - **WHEN** the test suite runs
 - **THEN** every code of the table except `PP-00000B`, `PP-000029`, `PP-00002B`, `PP-00002C` and `PP-FFFFFF` is produced by at least one test
+
+#### Scenario: Cleanup messages
+- **WHEN** `pixel-perfect render hero.json -o out --clean --log-format json` runs after sprite `hero` was renamed
+- **THEN** a message has `level` `info`, `code` `PP-00003A` and `position` `{"file":"out/sprites/hero.png"}`, before `render/completed`
+
+#### Scenario: Removal failure is a warning
+- **WHEN** `--clean` cannot delete one file
+- **THEN** its `PP-00003D` message has `level` `warn`, `run/end` counts it in `warnings`, and the exit code is 0
 
 ### Requirement: Panics
 With `--log-format json`, a panic SHALL be reported as one message with
@@ -302,7 +326,8 @@ is used: once for `render`, and once per render for `watch`. Their
 
 - `render/completed`: `written` and `unchanged` (file counts, as in the
   `watch` summary), `manifest` (the path of `manifest.json`, joined to
-  `--output-path` as given), and `durationMs` (an integer);
+  `--output-path` as given), `durationMs` (an integer), and, with `--clean`
+  only, `removed` (the number of `clean/removed` messages of that render);
 - `render/failed`: `problems`, the number of error messages of that render;
 - for `watch` only, both also have `index`, the render number (1 for the
   render at start).
@@ -322,6 +347,10 @@ nothing on success, as before.
 #### Scenario: Missing worksheet while watching
 - **WHEN** the watched worksheet is deleted
 - **THEN** `watch` writes a `PP-00002D` (`watch/missing`) message with `position` `{"file":"hero.json"}`
+
+#### Scenario: Removed count
+- **WHEN** `pixel-perfect render hero.json -o out --clean --log-format json` deletes 2 files and 1 directory
+- **THEN** `render/completed` has `extendedData.removed` 3, and without `--clean` it has no `removed` field
 
 ### Requirement: Import messages
 A successful `import` SHALL write, with `--log-format json`, one

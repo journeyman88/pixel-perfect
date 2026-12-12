@@ -60,6 +60,8 @@ fn options(scale: u32, max_image_size: Option<u64>) -> RenderOptions {
         safe_build: false,
         single_frames: false,
         max_image_size,
+        ids: None,
+        clean: false,
     }
 }
 

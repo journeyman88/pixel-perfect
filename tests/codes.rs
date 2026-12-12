@@ -84,6 +84,8 @@ fn options() -> RenderOptions {
         safe_build: false,
         single_frames: false,
         max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        ids: None,
+        clean: false,
     }
 }
 

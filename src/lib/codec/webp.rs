@@ -10,7 +10,10 @@
 use image_webp::{ColorType, EncoderParams, WebPEncoder};
 use rayon::prelude::*;
 
+use crate::animate::{Animation, MAX_FRAMES};
+use crate::codec::{AnimationCodec, EncodeError, ImageCodec, StillEncoder};
 use crate::delta::{self, Rect};
+use crate::error::Code;
 use crate::raster::Image;
 
 /// Largest width or height a `VP8L` bitstream can store (14 bits).
@@ -18,6 +21,60 @@ pub const MAX_SIDE: u32 = 16384;
 
 /// Longest duration of one `ANMF` frame, in milliseconds (24 bits).
 pub const MAX_DURATION_MS: u128 = 0xff_ffff;
+
+/// Lossless WebP, still and animated.
+pub(crate) struct Webp;
+
+impl ImageCodec for Webp {
+    fn extension(&self) -> &'static str {
+        "webp"
+    }
+
+    fn label(&self) -> &'static str {
+        "WebP"
+    }
+
+    fn max_side(&self) -> u64 {
+        MAX_SIDE.into()
+    }
+
+    /// Every file is true color, so there is no color space to share.
+    fn stills(&self, _: &[&Image]) -> StillEncoder {
+        Box::new(still)
+    }
+
+    fn animation(&self) -> Option<&dyn AnimationCodec> {
+        Some(self)
+    }
+}
+
+impl AnimationCodec for Webp {
+    /// The frames stay within the maximum once the long ones are split.
+    fn check(&self, animation: &Animation, ticks: &[u64]) -> Result<(), (Code, String)> {
+        let bound = animation.ms_frame_bound(ticks, MAX_DURATION_MS);
+        if bound <= MAX_FRAMES as u128 {
+            return Ok(());
+        }
+        Err((
+            Code::AnimationTooManyFrames,
+            format!(
+                "the animation may need up to {bound} WebP frames, more than the {MAX_FRAMES} maximum (frames longer than {MAX_DURATION_MS} ms are split)"
+            ),
+        ))
+    }
+
+    fn encode(&self, animation: &Animation, scale: u32) -> Result<(Vec<u8>, usize), EncodeError> {
+        let frames = animation.ms_frames();
+        let frames: Vec<WebpFrame> = frames
+            .iter()
+            .map(|(image, duration_ms)| WebpFrame {
+                image,
+                duration_ms: *duration_ms,
+            })
+            .collect();
+        animated_scaled(&frames, scale)
+    }
+}
 
 /// `VP8X` flag: the file contains an animation.
 const ANIMATION_FLAG: u8 = 1 << 1;
@@ -34,11 +91,10 @@ pub struct WebpFrame<'a> {
     pub duration_ms: u128,
 }
 
-/// Why an animation could not be encoded.
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
-pub enum WebpError {
-    #[error("the WebP file would exceed 4 GiB, the largest size its RIFF container can hold")]
-    TooLarge,
+fn too_large() -> EncodeError {
+    EncodeError(
+        "the WebP file would exceed 4 GiB, the largest size its RIFF container can hold".into(),
+    )
 }
 
 /// True if some pixel of `image` has alpha below 255.
@@ -107,8 +163,8 @@ fn u24(value: u32) -> [u8; 3] {
 }
 
 /// Wraps chunks into a RIFF WEBP file.
-fn riff(body: Vec<u8>) -> Result<Vec<u8>, WebpError> {
-    let size = u32::try_from(body.len() + 4).map_err(|_| WebpError::TooLarge)?;
+fn riff(body: Vec<u8>) -> Result<Vec<u8>, EncodeError> {
+    let size = u32::try_from(body.len() + 4).map_err(|_| too_large())?;
     let mut out = Vec::with_capacity(body.len() + 12);
     out.extend_from_slice(b"RIFF");
     out.extend_from_slice(&size.to_le_bytes());
@@ -146,14 +202,14 @@ pub fn split_duration(duration_ms: u128) -> impl Iterator<Item = u32> {
 /// frames. Returns the bytes and the number of `ANMF` chunks.
 ///
 /// Panics if `frames` is empty, the images differ in size or a duration is 0.
-pub fn animated(frames: &[WebpFrame]) -> Result<(Vec<u8>, usize), WebpError> {
+pub fn animated(frames: &[WebpFrame]) -> Result<(Vec<u8>, usize), EncodeError> {
     animated_scaled(frames, 1)
 }
 
 /// Like [`animated`] for frames given before `--scale`: the file shows them
 /// upscaled by `scale`, and is the same as [`animated`] of the upscaled
 /// frames. Each frame is upscaled only inside its own encoding job.
-pub fn animated_scaled(frames: &[WebpFrame], scale: u32) -> Result<(Vec<u8>, usize), WebpError> {
+pub fn animated_scaled(frames: &[WebpFrame], scale: u32) -> Result<(Vec<u8>, usize), EncodeError> {
     assert!(scale > 0, "scale is at least 1");
     let first = frames
         .first()
@@ -219,7 +275,7 @@ pub fn animated_scaled(frames: &[WebpFrame], scale: u32) -> Result<(Vec<u8>, usi
             };
             let frame_len = chunk_len(16 + chunk_len(bitstream.len()) as usize);
             if body.len() as u64 + frame_len + 4 > u64::from(u32::MAX) {
-                return Err(WebpError::TooLarge);
+                return Err(too_large());
             }
             let mut payload = Vec::with_capacity(16 + bitstream.len() + 9);
             payload.extend(u24(rect.x / 2));

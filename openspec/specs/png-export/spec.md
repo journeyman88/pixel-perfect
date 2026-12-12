@@ -4,7 +4,7 @@
 
 Write rendered resources as lossless, deterministic PNG files through the
 `render` command: output layout, file-safe ids and `--safe-build` hashed names,
-the manifest, export selection, the image size limit, integer upscale, and the
+the manifest, export selection, cleanup of stale files, the image size limit, integer upscale, and the
 choice between indexed and RGBA encoding by counting the colors of the final
 image.
 
@@ -13,12 +13,14 @@ image.
 ### Requirement: Render command
 The CLI SHALL provide `pixel-perfect render <worksheet> [--output-path <dir>]
 [--format <format>] [--scale <N>] [--safe-build] [--single-frames]
-[--max-image-size <SIZE>] [--threads <N>]`, with `-o` as a short alias of
-`--output-path`. It
+[--max-image-size <SIZE>] [--threads <N>] [--clean] [--id <pointer>]...`,
+with `-o` as a short alias of `--output-path`. It
 SHALL load and validate the worksheet as `validate` does and write nothing if
 the worksheet is invalid. `--output-path` SHALL default to the current
 directory. `--format` SHALL accept `png` and `webp` and SHALL default to `png`.
-`--single-frames` is described in the single-frame-export capability.
+`--single-frames` is described in the single-frame-export capability, `--id`
+in "Export selection" and `--clean` in "Cleanup". `--clean` and `--id` SHALL
+NOT be given together: the command line is then a usage error (exit code 2).
 
 `--threads` SHALL set the number of worker threads used for rendering and
 encoding, an integer from 1 to 65535. Without it, the `RAYON_NUM_THREADS`
@@ -46,6 +48,10 @@ whatever the number of threads.
 #### Scenario: Unknown format
 - **WHEN** `pixel-perfect render hero.json --format gif` runs
 - **THEN** a usage error is printed and the exit code is 2
+
+#### Scenario: Clean with a selection
+- **WHEN** `pixel-perfect render hero.json --clean --id /sprites/hero` runs
+- **THEN** a usage error is printed, nothing is written or deleted, and the exit code is 2
 
 #### Scenario: Thread count does not change the output
 - **WHEN** an animated worksheet is rendered once with `--threads 1` and once with `--threads 4`, as PNG, as WebP and with `--single-frames`
@@ -75,7 +81,8 @@ the new one, and left untouched (content and modification time) when it is
 already byte-identical. This also applies to `manifest.json`. A file that is
 written SHALL be written in place, keeping its identity on disk, so that tools
 watching it see a modification and not a replacement. Files not produced by
-the current render SHALL NOT be deleted.
+the current render SHALL NOT be deleted, except by `--clean` as "Cleanup"
+describes.
 
 #### Scenario: Nested output
 - **WHEN** sprites `hero` and `coin` are rendered with `--output-path build/art`
@@ -100,6 +107,10 @@ the current render SHALL NOT be deleted.
 #### Scenario: Changed file is rewritten
 - **WHEN** an output file exists with different content, for example from another worksheet
 - **THEN** it is overwritten with the new content
+
+#### Scenario: Old files kept without clean
+- **WHEN** sprite `hero` is rendered, renamed to `knight`, and the worksheet is rendered again without `--clean`
+- **THEN** both `sprites/hero.png` and `sprites/knight.png` exist, and the manifest lists only `/sprites/knight`
 
 ### Requirement: File-safe ids
 Without `--safe-build`, before writing anything, the engine SHALL reject
@@ -210,7 +221,23 @@ so it is byte-identical for identical renders.
 
 ### Requirement: Export selection
 The engine SHALL render the resources listed in `exports`, or, when `exports` is
-absent, every resource of every collection except palettes. With `--format png`,
+absent, every resource of every collection except palettes.
+
+With one or more `--id <pointer>` options, the engine SHALL instead render
+exactly the resources they name, ignoring `exports`, as if the worksheet's
+`exports` listed those pointers: what is written and how SHALL be the same as
+for that `exports` list. A pointer SHALL have the form `/<collection>/<id>`,
+with `<collection>` one of `sprites`, `flipbooks`, `panels`, `timelines`,
+`scenes` and `sequences` and a non-empty `<id>` (everything after the second
+`/`, as in `exports`); any other form SHALL be a usage error (exit code 2). A
+pointer given more than once SHALL count once. A pointer that names no
+resource of the worksheet SHALL be reported as `PP-00003E`
+(`export/unknown-id`), with the pointer in the message, and the render SHALL
+fail before writing anything (exit code 1). The files of resources not
+selected SHALL be left untouched, and `manifest.json` SHALL list only the
+selected resources.
+
+With `--format png`,
 sprites, static panels and static scenes SHALL be written as PNG, and
 flipbooks, timelines, sequences and animated panels and scenes (see the
 composition capability) SHALL be written as APNG (see the apng-export
@@ -229,6 +256,30 @@ be written as without the flag.
 #### Scenario: Implicit exports
 - **WHEN** `exports` is absent and the worksheet defines two sprites, a static panel and a flipbook
 - **THEN** both sprites and the panel are written as PNG, the flipbook is written as APNG, and no notice is printed
+
+#### Scenario: Selection on the command line
+- **WHEN** `pixel-perfect render art.yaml -o out --id /sprites/dog --id /sprites/eagle` runs on a worksheet with sprites `dog`, `eagle` and `cat`
+- **THEN** only `out/sprites/dog.png` and `out/sprites/eagle.png` are written, `manifest.json` lists exactly `/sprites/dog` and `/sprites/eagle`, and the exit code is 0
+
+#### Scenario: Selection overrides exports
+- **WHEN** `exports` is `["/sprites/hero"]` and the worksheet is rendered with `--id /sprites/coin`
+- **THEN** only `sprites/coin.png` is written
+
+#### Scenario: Other files untouched by a selection
+- **WHEN** a worksheet with sprites `hero` and `coin` is rendered, then rendered again with `--id /sprites/coin`
+- **THEN** `sprites/hero.png` keeps its content and modification time
+
+#### Scenario: Unknown pointer
+- **WHEN** the worksheet is rendered with `--id /sprites/dragon` and defines no sprite `dragon`
+- **THEN** a `PP-00003E` (`export/unknown-id`) error names `/sprites/dragon`, no file is written, and the exit code is 1
+
+#### Scenario: Malformed pointer
+- **WHEN** the worksheet is rendered with `--id sprites/hero` or `--id /palettes/main`
+- **THEN** a usage error is printed and the exit code is 2
+
+#### Scenario: Id containing a slash
+- **WHEN** sprite `ui/button` is rendered with `--id /sprites/ui/button --safe-build`
+- **THEN** only that sprite is written, and the manifest maps `/sprites/ui/button` to its hashed file
 
 #### Scenario: Static panel and scene
 - **WHEN** `exports` is `["/panels/stage", "/scenes/night"]` and both are static
@@ -314,6 +365,39 @@ chunks.
 - **WHEN** a written PNG is inspected
 - **THEN** it contains only `IHDR`, `PLTE` and `tRNS` when indexed, `IDAT` and `IEND`
 
+### Requirement: Output formats
+Every value `--format` accepts SHALL name a format that can store any image
+the engine renders exactly: decoding the file SHALL give the same RGBA8
+pixels, whatever the number of distinct colors and whatever their alpha. A
+format that can store only some images, for example because it limits the
+colors or has no partial transparency, SHALL NOT be offered.
+
+The only limit a format may set on a still image is its size in pixels, checked
+before anything is written (`PP-00001D`, `render/format-size`). The error SHALL
+point to the resource and give its final size, the name of the format and the
+largest side the format can store, in the same words for every format. For PNG
+the largest side is 2147483647 pixels.
+
+Each format SHALL have its own file extension, which is also its `--format`
+value and its `format` in `manifest.json`. `prune` SHALL treat the files with
+the extension of any of these formats as images.
+
+#### Scenario: Any image is stored exactly
+- **WHEN** an image with more than 256 distinct colors, including fully transparent, partially transparent and opaque pixels, is encoded in each format `--format` accepts
+- **THEN** decoding each file gives exactly the same pixels
+
+#### Scenario: Frames of a collection are stored exactly
+- **WHEN** an animation is rendered with `--single-frames` in each format `--format` accepts
+- **THEN** decoding each frame file gives exactly the pixels of that frame
+
+#### Scenario: Image too large for PNG
+- **WHEN** a panel 33554432 pixels wide and 1 pixel high is rendered with `--format png --scale 64` (2147483648x64)
+- **THEN** rendering fails with an error pointing to the panel that gives the size, PNG and the 2147483647 limit, no file is written and the exit code is 1
+
+#### Scenario: Prune knows every format
+- **WHEN** a directory holds a manifest that lists no file, and one image with the extension of each format `--format` accepts
+- **THEN** `pixel-perfect prune <dir> --force` deletes all those images
+
 ### Requirement: Image size limit
 `render` SHALL accept `--max-image-size <SIZE>`, where SIZE is a positive
 integer number of bytes optionally followed, without spaces, by one of the
@@ -373,3 +457,112 @@ frames for APNG). An invalid SIZE SHALL be a usage error with exit code 2.
 #### Scenario: Invalid size
 - **WHEN** `--max-image-size 1GB`, `--max-image-size 0` or `--max-image-size big` is given
 - **THEN** a usage error is printed and the exit code is 2
+
+### Requirement: Cleanup
+With `--clean`, a render SHALL delete the output files of the previous render
+that the new render no longer produces.
+
+Before writing anything, the engine SHALL read `<output-path>/manifest.json`,
+the previous manifest, if it exists:
+- if it does not exist, nothing SHALL be deleted, a `PP-00003B`
+  (`clean/no-manifest`) notice SHALL be printed, and the render SHALL go on;
+- if it cannot be read, is not valid JSON, is not valid against the embedded
+  manifest schema, or lists a path that is absolute, contains a `..` or `.`
+  segment, a `\`, or an empty segment, `--clean` SHALL be disabled for that
+  render: a `PP-00003C` (`clean/invalid-manifest`) warning SHALL be printed,
+  the render SHALL go on as without `--clean`, and nothing SHALL be deleted,
+  not even the paths of the manifest that pass the checks. The warning SHALL
+  have the manifest as `position.file` and, when the problem is in one node,
+  its JSON pointer as `position.pointer`. It does not change the exit code.
+  The new manifest then replaces the invalid one, so the next render with
+  `--clean` can clean again, from the new manifest.
+
+The previous paths are the `path` of every entry of its `files` and the
+`path` of every frame of its `frames`. After every image and the new
+`manifest.json` are written, the engine SHALL delete each previous path that
+the new manifest does not list, resolved against the output path. A previous
+path that no longer exists, or that is a directory, SHALL be skipped silently.
+A previous path equal to a path of the new manifest when compared without
+regard to letter case SHALL also be skipped, because on a case-insensitive
+file system it is the file just written. A previous path SHALL NOT be deleted
+when one of the directories between the output path and the file is a
+symbolic link; it SHALL be reported as `PP-00003D` instead. A previous path
+that is itself a symbolic link SHALL be deleted as a link, never followed.
+`manifest.json` itself SHALL never be deleted. Nothing else SHALL be deleted,
+except directories that the deletions leave empty: starting from the
+directory of each deleted file, an empty directory SHALL be removed, then its
+parent, up to and excluding the output path, stopping at the first directory
+that is not empty.
+
+Each deleted file and removed directory SHALL be reported as one `PP-00003A`
+(`clean/removed`) notice, with the path joined to `--output-path` as given,
+in the order: files sorted by path, then directories, deepest first. A file
+or directory that cannot be deleted SHALL be reported as a `PP-00003D`
+(`clean/remove-failed`) warning, and the render SHALL still succeed: the
+images and the manifest are complete and correct.
+
+A render that fails SHALL delete nothing.
+
+#### Scenario: Renamed sprite
+- **WHEN** sprite `hero` is rendered to `out`, renamed to `knight`, and the worksheet is rendered again with `--clean`
+- **THEN** `out/sprites/knight.png` is written, `out/sprites/hero.png` is deleted and reported as `clean/removed`, and the exit code is 0
+
+#### Scenario: Format change
+- **WHEN** a worksheet is rendered as PNG to `out`, then rendered again with `--format webp --clean`
+- **THEN** every `.png` file the first manifest listed is deleted and only the `.webp` files remain, with `manifest.json`
+
+#### Scenario: Single frames removed
+- **WHEN** flipbook `spin` is rendered with `--single-frames`, then without it and with `--clean`
+- **THEN** `flipbooks/spin.png` is written, every frame of `flipbooks/spin/` is deleted, and the directory `flipbooks/spin/` is removed
+
+#### Scenario: Safe build toggled
+- **WHEN** sprite `hero` is rendered without `--safe-build`, then with `--safe-build --clean`
+- **THEN** `sprites/8737b11b474b218b.png` is written and `sprites/hero.png` is deleted
+
+#### Scenario: Unrelated files kept
+- **WHEN** `out/` also contains `notes.txt`, `sprites/extra.png` not listed in the previous manifest, and the worksheet, and it is rendered with `--clean`
+- **THEN** none of these files is deleted
+
+#### Scenario: Directory with other files kept
+- **WHEN** the only sprite of the previous render is removed from the worksheet, `sprites/` also holds a file the manifest never listed, and the worksheet is rendered with `--clean`
+- **THEN** the sprite's file is deleted and `sprites/` is kept
+
+#### Scenario: Nothing to clean
+- **WHEN** the worksheet is rendered twice with `--clean` without changes
+- **THEN** the second render deletes nothing and reports no `clean/removed`
+
+#### Scenario: No previous manifest
+- **WHEN** a worksheet is rendered with `--clean` into an empty directory
+- **THEN** the render succeeds, a `PP-00003B` (`clean/no-manifest`) notice is printed, and nothing is deleted
+
+#### Scenario: Path outside the output
+- **WHEN** the previous manifest lists `"path": "../secret.png"` and the worksheet is rendered with `--clean`
+- **THEN** a `PP-00003C` (`clean/invalid-manifest`) warning points to that `path` in the manifest, the images and the new manifest are written, nothing is deleted, and the exit code is 0
+
+#### Scenario: Invalid previous manifest
+- **WHEN** `manifest.json` in the output path is not valid against the manifest schema and the worksheet is rendered with `--clean`
+- **THEN** a `PP-00003C` warning is printed, the render writes as without `--clean`, nothing is deleted, and the exit code is 0
+
+#### Scenario: Clean again after an invalid manifest
+- **WHEN** a render with `--clean` was disabled by an invalid previous manifest, a sprite is then renamed, and the worksheet is rendered again with `--clean`
+- **THEN** the old file of the renamed sprite is deleted, using the manifest written by the first render
+
+#### Scenario: Previous manifest ignored without clean
+- **WHEN** `manifest.json` in the output path is invalid and the worksheet is rendered without `--clean`
+- **THEN** the render succeeds and overwrites it
+
+#### Scenario: Failed render deletes nothing
+- **WHEN** a sprite is renamed and the worksheet, now invalid for another reason, is rendered with `--clean`
+- **THEN** the diagnostics are printed and no file is written or deleted
+
+#### Scenario: Rename by letter case
+- **WHEN** sprite `Hero` is rendered, renamed to `hero`, and rendered again with `--clean`
+- **THEN** `sprites/hero.png` is written and `sprites/Hero.png` is not deleted, on any file system
+
+#### Scenario: Symbolic link in the way
+- **WHEN** `out/sprites` is a symbolic link to another directory and a sprite listed in the previous manifest is no longer rendered
+- **THEN** its file is not deleted, a `PP-00003D` warning names it, and the exit code is 0
+
+#### Scenario: File that cannot be deleted
+- **WHEN** a file to delete is in a read-only directory
+- **THEN** a `PP-00003D` (`clean/remove-failed`) warning names it, the other deletions happen, and the exit code is 0
