@@ -206,11 +206,11 @@ is rejected. `--scale N` reads an N× enlarged PNG back at its real size.
 `--palette ID` reuses an existing palette, `--dry-run` prints the result
 instead of writing it.
 
-`schema` prints the JSON Schema of worksheets, or of `manifest.json` or the
-log messages:
+`schema` prints the JSON Schema of worksheets (the default), of
+`manifest.json` or of the log messages:
 
 ```sh
-pixel-perfect schema
+pixel-perfect schema worksheet
 pixel-perfect schema manifest
 pixel-perfect schema logging
 ```
