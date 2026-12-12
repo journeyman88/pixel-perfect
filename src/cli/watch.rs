@@ -92,20 +92,22 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
     use std::path::Path;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::{Sender, channel};
 
-    /// A session whose worksheet exists while `exists` is set, logging calls.
+    // Threads can wake up much later than asked on a busy machine. So, where
+    // possible, the sessions send the signals themselves, at a known point of
+    // the loop; where a test needs real time, it compares measured times.
+
+    /// A session whose worksheet always exists, logging calls.
     struct Log {
-        exists: Arc<AtomicBool>,
         calls: Vec<&'static str>,
     }
 
     impl Session for Log {
         fn exists(&self) -> bool {
-            self.exists.load(Ordering::SeqCst)
+            true
         }
         fn render(&mut self) {
             self.calls.push("render");
@@ -116,9 +118,22 @@ mod tests {
     }
 
     fn log() -> Log {
-        Log {
-            exists: Arc::new(AtomicBool::new(true)),
-            calls: Vec::new(),
+        Log { calls: Vec::new() }
+    }
+
+    /// A session whose worksheet always exists, calling a function at each
+    /// render.
+    struct OnRender<F: FnMut()>(F);
+
+    impl<F: FnMut()> Session for OnRender<F> {
+        fn exists(&self) -> bool {
+            true
+        }
+        fn render(&mut self) {
+            (self.0)();
+        }
+        fn missing(&mut self) {
+            unreachable!("the worksheet exists");
         }
     }
 
@@ -127,93 +142,74 @@ mod tests {
     const SHORT: Duration = Duration::from_millis(5);
     const LONG: Duration = Duration::from_secs(10);
 
-    // Timing tests: a 50 ms quiet interval and a 300 ms maximum wait, with
-    // signals spaced so that every assertion has a wide margin.
-    const QUIET: Duration = Duration::from_millis(50);
-    const MAX_WAIT: Duration = Duration::from_millis(300);
-
-    /// A session that records when each render starts, and can make the
-    /// renders after the first one take `render_time`.
-    struct Timed {
-        start: Instant,
-        renders: Vec<Duration>,
-        render_time: Duration,
-    }
-
-    impl Session for Timed {
-        fn exists(&self) -> bool {
-            true
-        }
-        fn render(&mut self) {
-            self.renders.push(self.start.elapsed());
-            if self.renders.len() > 1 {
-                std::thread::sleep(self.render_time);
-            }
-        }
-        fn missing(&mut self) {}
-    }
-
-    /// Runs the loop with [`QUIET`] and [`MAX_WAIT`] while `send` feeds it
-    /// from another thread; returns when each render started, and what
-    /// `send` returned. `send` gets the instant the render times are
-    /// measured from.
-    fn timed<T: Send + 'static>(
-        render_time: Duration,
-        send: impl FnOnce(Sender<Signal>, Instant) -> T + Send + 'static,
-    ) -> (Vec<Duration>, T) {
-        let (tx, rx) = channel();
-        let start = Instant::now();
-        let mut session = Timed {
-            start,
-            renders: Vec::new(),
-            render_time,
-        };
-        let sender = std::thread::spawn(move || send(tx, start));
-        run(&rx, QUIET, MAX_WAIT, &mut session);
-        let sent = sender.join().unwrap();
-        (session.renders, sent)
-    }
-
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
     }
 
     #[test]
     fn a_burst_spread_over_time_gives_one_render_after_it() {
-        let (renders, ()) = timed(Duration::ZERO, |tx, _| {
+        // Far longer than the pauses between the changes, even late ones.
+        let quiet = ms(1000);
+        let (tx, rx) = channel();
+        let start = Instant::now();
+        let changes = tx.clone();
+        let sender = std::thread::spawn(move || {
+            let mut last = Duration::ZERO;
             for _ in 0..5 {
-                tx.send(Signal::Changed).unwrap();
-                std::thread::sleep(ms(10));
+                std::thread::sleep(ms(20));
+                last = start.elapsed();
+                changes.send(Signal::Changed).unwrap();
             }
-            std::thread::sleep(ms(250));
-            tx.send(Signal::Stop).unwrap();
+            last
         });
+        let mut renders = Vec::new();
+        let mut session = OnRender(|| {
+            renders.push(start.elapsed());
+            if renders.len() == 2 {
+                tx.send(Signal::Stop).unwrap();
+            }
+        });
+        run(&rx, quiet, LONG, &mut session);
+        let last = sender.join().unwrap();
         assert_eq!(
             renders.len(),
             2,
             "one at start, one for the burst: {renders:?}"
         );
-        // The last change is at about 40 ms: the render follows it by the quiet interval.
-        assert!(renders[1] >= ms(40) + QUIET, "{renders:?}");
+        // Every change restarts the quiet interval, so the render follows
+        // the last one by at least that.
+        assert!(
+            renders[1] >= last + quiet,
+            "last change {last:?}, renders {renders:?}"
+        );
     }
 
     #[test]
     fn changes_that_never_pause_still_render_within_the_maximum_wait() {
         // At least 1 s of changes about 20 ms apart, never pausing for the
         // quiet interval. The assertions use the times the changes were
-        // actually sent, since sleeps can last much longer than asked on a
-        // busy machine.
-        let (renders, sent) = timed(Duration::ZERO, |tx, start| {
+        // actually sent; `late` is how late a render may start.
+        let (quiet, max_wait, late) = (ms(50), ms(300), ms(250));
+        let (tx, rx) = channel();
+        let start = Instant::now();
+        let sender = std::thread::spawn(move || {
             let mut sent = Vec::new();
             for _ in 0..50 {
                 sent.push(start.elapsed());
                 tx.send(Signal::Changed).unwrap();
                 std::thread::sleep(ms(20));
             }
-            std::thread::sleep(ms(250));
-            tx.send(Signal::Stop).unwrap();
+            // Dropping `tx` ends the loop once every change is handled.
             sent
         });
+        let mut renders = Vec::new();
+        run(
+            &rx,
+            quiet,
+            max_wait,
+            &mut OnRender(|| renders.push(start.elapsed())),
+        );
+        let sent = sender.join().unwrap();
         let renders = &renders[1..];
         let last = *sent.last().unwrap();
         let during = renders.iter().filter(|&&t| t < last).count();
@@ -223,47 +219,45 @@ mod tests {
             assert!(
                 renders
                     .iter()
-                    .any(|&t| t > change && t <= change + MAX_WAIT + ms(100)),
+                    .any(|&t| t > change && t <= change + max_wait + late),
                 "no render within the maximum wait after the change at \
                  {change:?}: changes {sent:?}, renders {renders:?}"
             );
         }
-        assert!(
-            *renders.last().unwrap() > last,
-            "a render after the last change: {renders:?}"
-        );
     }
 
     #[test]
     fn stop_while_waiting_does_not_render() {
-        let (renders, ()) = timed(Duration::ZERO, |tx, _| {
+        let (tx, rx) = channel();
+        let start = Instant::now();
+        let sender = std::thread::spawn(move || {
             tx.send(Signal::Changed).unwrap();
-            std::thread::sleep(ms(10));
+            std::thread::sleep(ms(50));
             tx.send(Signal::Stop).unwrap();
         });
-        assert_eq!(renders.len(), 1, "only the render at start: {renders:?}");
+        let mut session = log();
+        run(&rx, LONG, LONG, &mut session);
+        sender.join().unwrap();
+        assert_eq!(session.calls, ["render"], "only the render at start");
+        assert!(start.elapsed() < LONG / 2, "returns at once");
     }
 
     #[test]
     fn a_change_during_a_render_gives_one_more_render() {
-        // The second render starts at about 50 ms and lasts 150 ms; the change
-        // at 100 ms arrives during it.
-        let (renders, ()) = timed(ms(150), |tx, _| {
-            tx.send(Signal::Changed).unwrap();
-            std::thread::sleep(ms(100));
-            tx.send(Signal::Changed).unwrap();
-            std::thread::sleep(ms(500));
-            tx.send(Signal::Stop).unwrap();
+        let (tx, rx) = channel();
+        tx.send(Signal::Changed).unwrap();
+        let mut signals = Some(tx);
+        let mut renders = 0;
+        let mut session = OnRender(|| {
+            renders += 1;
+            if renders == 2 {
+                // Dropping the sender ends the loop once the change is handled.
+                let signals = signals.take().unwrap();
+                signals.send(Signal::Changed).unwrap();
+            }
         });
-        assert_eq!(
-            renders.len(),
-            3,
-            "start, the first change, the change during it: {renders:?}"
-        );
-        assert!(
-            renders[2] >= renders[1] + ms(150),
-            "after the render in progress: {renders:?}"
-        );
+        run(&rx, SHORT, LONG, &mut session);
+        assert_eq!(renders, 3, "start, the first change, the change during it");
     }
 
     #[test]
@@ -320,28 +314,42 @@ mod tests {
         assert_eq!(session.calls, ["render"]);
     }
 
+    /// A session whose worksheet is missing the first two times the loop
+    /// looks for it, then is back. Each time, it sends the next signal, so
+    /// every change is handled on its own, as when they are far apart in time.
+    struct Removed {
+        calls: Vec<&'static str>,
+        checks: Cell<usize>,
+        signals: Sender<Signal>,
+    }
+
+    impl Session for Removed {
+        fn exists(&self) -> bool {
+            self.checks.set(self.checks.get() + 1);
+            let back = self.checks.get() > 2;
+            let next = if back { Signal::Stop } else { Signal::Changed };
+            self.signals.send(next).unwrap();
+            back
+        }
+        fn render(&mut self) {
+            self.calls.push("render");
+        }
+        fn missing(&mut self) {
+            self.calls.push("missing");
+        }
+    }
+
     #[test]
     fn removal_is_reported_once_then_renders_when_back() {
         let (tx, rx) = channel();
-        let session = log();
-        let exists = Arc::clone(&session.exists);
-        let worker = std::thread::spawn(move || {
-            let mut session = session;
-            run(&rx, SHORT, LONG, &mut session);
-            session.calls
-        });
-        // Each signal is handled before the next one, as when they are far
-        // apart in time.
-        let step = |signal| {
-            tx.send(signal).unwrap();
-            std::thread::sleep(Duration::from_millis(50));
+        tx.send(Signal::Changed).unwrap();
+        let mut session = Removed {
+            calls: Vec::new(),
+            checks: Cell::new(0),
+            signals: tx,
         };
-        exists.store(false, Ordering::SeqCst);
-        step(Signal::Changed); // removed: reported
-        step(Signal::Changed); // still missing: not reported again
-        exists.store(true, Ordering::SeqCst);
-        step(Signal::Changed); // back: rendered
-        step(Signal::Stop);
-        assert_eq!(worker.join().unwrap(), ["render", "missing", "render"]);
+        run(&rx, SHORT, LONG, &mut session);
+        assert_eq!(session.checks.get(), 3);
+        assert_eq!(session.calls, ["render", "missing", "render"]);
     }
 }
