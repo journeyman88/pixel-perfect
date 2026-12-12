@@ -33,6 +33,7 @@
 //! layout keeps that step a move of `src/lib/`.
 
 pub mod animate;
+pub mod cleanup;
 pub mod compose;
 pub mod delta;
 pub mod edit;
@@ -41,6 +42,7 @@ pub mod error;
 pub mod export;
 pub mod import;
 pub mod input;
+pub mod manifest;
 pub mod model;
 pub mod raster;
 pub mod render;

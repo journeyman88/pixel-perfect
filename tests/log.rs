@@ -9,7 +9,7 @@ mod images;
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use common::{fixture, log_codes, log_lines};
@@ -56,6 +56,23 @@ fn find<'a>(lines: &'a [Value], code: &str) -> &'a Value {
         .iter()
         .find(|l| l["code"] == code)
         .unwrap_or_else(|| panic!("no {code} in {lines:#?}"))
+}
+
+/// Writes the fixture `valid/watch.json` as `dir/sheet.json`, with sprite
+/// `hero` called `id`, and renders it into `dir/out` with `--clean`.
+fn clean_render(dir: &Path, id: &str) -> (i32, Vec<Value>) {
+    let sheet = dir.join("sheet.json");
+    let text = std::fs::read_to_string(fixture("valid/watch.json")).unwrap();
+    let text = text.replace("\"hero\"", &format!("\"{id}\""));
+    std::fs::write(&sheet, text).unwrap();
+    let (code, lines, _) = run_json([
+        OsStr::new("render"),
+        sheet.as_os_str(),
+        OsStr::new("-o"),
+        dir.join("out").as_os_str(),
+        OsStr::new("--clean"),
+    ]);
+    (code, lines)
 }
 
 /// A 3x2 image with 4 visible colors.
@@ -399,6 +416,75 @@ fn render_with_closed_standard_error_still_writes() {
     }
 }
 
+#[test]
+fn clean_render_lists_removals_before_its_completion() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, first) = clean_render(dir.path(), "hero");
+    assert_eq!(
+        log_codes(&first),
+        ["PP-000001", "PP-00003B", "PP-000020", "PP-000002"]
+    );
+    assert_eq!(first[1]["level"], "info");
+    assert_eq!(first[2]["extendedData"]["removed"], 0);
+
+    let (code, second) = clean_render(dir.path(), "knight");
+    assert_eq!(code, 0);
+    assert_eq!(
+        log_codes(&second),
+        ["PP-000001", "PP-00003A", "PP-000020", "PP-000002"]
+    );
+    let hero = dir.path().join("out").join("sprites/hero.png");
+    assert_eq!(
+        second[1]["position"],
+        json!({ "file": hero.to_string_lossy() })
+    );
+    assert_eq!(second[2]["extendedData"]["removed"], 1);
+}
+
+#[test]
+fn an_invalid_previous_manifest_is_a_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    clean_render(dir.path(), "hero");
+    let manifest = dir.path().join("out").join("manifest.json");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    std::fs::write(&manifest, text.replace("\"sprites/hero", "\"../hero")).unwrap();
+    let (code, lines) = clean_render(dir.path(), "knight");
+    assert_eq!(code, 0);
+    assert_eq!(
+        log_codes(&lines),
+        ["PP-000001", "PP-00003C", "PP-000020", "PP-000002"]
+    );
+    assert_eq!(lines[1]["level"], "warn");
+    assert_eq!(
+        lines[1]["position"],
+        json!({ "file": manifest.to_string_lossy(), "pointer": "/files/1/path" })
+    );
+    assert_eq!(lines[2]["extendedData"]["removed"], 0);
+    assert_eq!(lines[3]["level"], "info");
+    assert_eq!(
+        lines[3]["extendedData"],
+        json!({ "exitCode": 0, "errors": 0, "warnings": 1 })
+    );
+}
+
+#[test]
+fn unknown_ids_have_the_worksheet_as_position() {
+    let dir = tempfile::tempdir().unwrap();
+    let sheet = fixture("valid/watch.json");
+    let (code, lines, _) = run_json([
+        OsStr::new("render"),
+        sheet.as_os_str(),
+        OsStr::new("-o"),
+        dir.path().as_os_str(),
+        OsStr::new("--id"),
+        OsStr::new("/sprites/dragon"),
+    ]);
+    assert_eq!(code, 1);
+    let line = find(&lines, "PP-00003E");
+    assert_eq!(line["position"], json!({ "file": sheet.to_string_lossy() }));
+    assert_eq!(line["extendedData"], json!({ "id": "/sprites/dragon" }));
+}
+
 // Import
 
 #[test]
@@ -655,6 +741,35 @@ fn every_code_is_produced() {
         ])
         .1,
     );
+    // Selection, cleanup and prune.
+    record(
+        &run_json([
+            OsStr::new("render"),
+            fixture("valid/watch.json").as_os_str(),
+            OsStr::new("--id"),
+            OsStr::new("/sprites/dragon"),
+        ])
+        .1,
+    );
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out");
+        let prune = |force: bool| {
+            let mut args = vec![OsStr::new("prune"), out.as_os_str()];
+            args.extend(force.then_some(OsStr::new("--force")));
+            run_json(args).1
+        };
+        std::fs::create_dir(&out).unwrap();
+        record(&prune(true)); // no manifest
+        record(&clean_render(dir.path(), "hero").1);
+        record(&clean_render(dir.path(), "knight").1);
+        std::fs::write(out.join("stale.png"), "stale").unwrap();
+        record(&prune(false));
+        record(&prune(true));
+        std::fs::write(out.join("manifest.json"), "{}").unwrap();
+        record(&prune(true)); // invalid
+        record(&clean_render(dir.path(), "hero").1);
+    }
     #[cfg(debug_assertions)]
     {
         let out = bin()
@@ -676,9 +791,16 @@ fn every_code_is_produced() {
     ] {
         expected.remove(unreachable.code());
     }
-    // Produced by other tests: `watch` (tests/watch.rs) and a failed check
-    // after a faulty edit, which only a test editor can cause (tests/import.rs).
-    for elsewhere in [Code::WatchMissing, Code::ImportVerificationFailed] {
+    // Produced by other tests: `watch` (tests/watch.rs), a failed check after
+    // a faulty edit, which only a test editor can cause (tests/import.rs), a
+    // file that cannot be deleted, which needs Unix permissions or links, and
+    // an answer to the question of `prune`, never asked in JSON (tests/prune.rs).
+    for elsewhere in [
+        Code::WatchMissing,
+        Code::ImportVerificationFailed,
+        Code::CleanRemoveFailed,
+        Code::PruneDeclined,
+    ] {
         expected.remove(elsewhere.code());
     }
     #[cfg(not(debug_assertions))]

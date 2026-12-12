@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use pixel_perfect::export::{self, OutputFormat, RenderOptions};
-use pixel_perfect::import;
+use pixel_perfect::{import, schema};
 
 /// Renders lossless pixel art from declarative worksheets.
 #[derive(Parser)]
@@ -96,6 +96,46 @@ pub enum Command {
         #[arg(long, value_name = "DIR")]
         install: Option<PathBuf>,
     },
+    /// Print a JSON Schema: of worksheets, of manifest.json, or of the
+    /// messages of --log-format json.
+    Schema {
+        /// The schema to print.
+        #[arg(value_enum, default_value_t = SchemaName::Worksheet)]
+        name: SchemaName,
+    },
+    /// Delete the images of a directory that its manifest.json does not list.
+    ///
+    /// Deletes every .png and .webp file under <DIR>, at any depth, that
+    /// <DIR>/manifest.json does not list, whoever made it, then the
+    /// directories left empty. After a render with --id the manifest lists
+    /// only the selected resources. Lists the files and asks first.
+    Prune {
+        /// Directory to clean: the output path of a render.
+        dir: PathBuf,
+        /// Delete without asking. Required when there is no terminal to ask
+        /// on, and with --log-format json.
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+/// The schemas `schema` prints.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum SchemaName {
+    Worksheet,
+    Manifest,
+    Logging,
+}
+
+impl SchemaName {
+    /// The text of the schema.
+    pub fn text(self) -> &'static str {
+        match self {
+            SchemaName::Worksheet => schema::WORKSHEET_SCHEMA,
+            SchemaName::Manifest => schema::MANIFEST_SCHEMA,
+            SchemaName::Logging => schema::LOGGING_SCHEMA,
+        }
+    }
 }
 
 impl Command {
@@ -106,12 +146,16 @@ impl Command {
             Command::Watch { .. } => "watch",
             Command::Import { .. } => "import",
             Command::Skill { .. } => "skill",
+            Command::Schema { .. } => "schema",
+            Command::Prune { .. } => "prune",
         }
     }
 }
 
 /// The subcommand names, for `run/start` when the command line does not parse.
-pub const COMMANDS: &[&str] = &["validate", "render", "watch", "import", "skill"];
+pub const COMMANDS: &[&str] = &[
+    "validate", "render", "watch", "import", "skill", "schema", "prune",
+];
 
 /// The worksheet and render options, shared by `render` and `watch` so that
 /// the two commands always accept the same options.
@@ -144,6 +188,15 @@ pub struct RenderArgs {
     /// depend on it.
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(1..))]
     pub threads: Option<u16>,
+    /// Render only this resource, given as /<collection>/<id> (for example
+    /// /sprites/hero), instead of the worksheet's `exports`. Repeat it for
+    /// more. manifest.json then lists only these resources.
+    #[arg(long = "id", value_name = "POINTER", value_parser = parse_pointer)]
+    pub ids: Vec<String>,
+    /// After the render, delete the files of the previous render (listed in
+    /// the previous manifest.json) that this one does not produce.
+    #[arg(long, conflicts_with = "ids")]
+    pub clean: bool,
 }
 
 impl RenderArgs {
@@ -158,6 +211,8 @@ impl RenderArgs {
             safe_build: self.safe_build,
             single_frames: self.single_frames,
             max_image_size: self.max_image_size.0,
+            ids: (!self.ids.is_empty()).then(|| self.ids.clone()),
+            clean: self.clean,
         }
     }
 }
@@ -169,6 +224,17 @@ pub struct MaxImageSize(pub Option<u64>);
 
 fn parse_max_image_size(text: &str) -> Result<MaxImageSize, String> {
     export::parse_size(text).map(MaxImageSize)
+}
+
+fn parse_pointer(text: &str) -> Result<String, String> {
+    match export::split_pointer(text) {
+        Some(_) => Ok(text.to_owned()),
+        None => Err(
+            "expected /<collection>/<id>, with collection one of sprites, flipbooks, \
+             panels, timelines, scenes, sequences"
+                .into(),
+        ),
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]

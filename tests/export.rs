@@ -12,7 +12,8 @@ use std::process::Command;
 
 use common::assert_error;
 use pixel_perfect::encode::{self, Encoding};
-use pixel_perfect::export::{self, OutputFormat, RenderOptions};
+use pixel_perfect::export::{self, CleanSkipped, OutputFormat, RenderOptions};
+use pixel_perfect::manifest::{self, Problem};
 use pixel_perfect::model::Rgba;
 use pixel_perfect::raster::TRANSPARENT;
 use pixel_perfect::{Format, ResolvedWorksheet, render};
@@ -50,6 +51,8 @@ fn options(dir: &Path) -> RenderOptions {
         safe_build: false,
         single_frames: false,
         max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        ids: None,
+        clean: false,
     }
 }
 
@@ -958,6 +961,8 @@ fn render_sequence(
         safe_build: false,
         single_frames: false,
         max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        ids: None,
+        clean: false,
     };
     let (plan, manifest) = export::render(&ws, &options).unwrap();
     (dir, plan, manifest)
@@ -1388,4 +1393,389 @@ fn different_file_is_overwritten_in_place() {
         use std::os::unix::fs::MetadataExt;
         assert_eq!(std::fs::metadata(&hero).unwrap().ino(), inode, "same file");
     }
+}
+
+// Selection (--id)
+
+fn selecting(dir: &Path, ids: &[&str]) -> RenderOptions {
+    RenderOptions {
+        ids: Some(ids.iter().map(|&id| id.to_owned()).collect()),
+        ..options(dir)
+    }
+}
+
+fn manifest_ids(manifest: &export::Manifest) -> Vec<&str> {
+    manifest.files.iter().map(|e| e.id.as_str()).collect()
+}
+
+#[test]
+fn ids_select_resources_instead_of_exports() {
+    let sprites = json!([sprite("dog"), sprite("eagle"), sprite("cat")]);
+    for exports in [None, Some(json!(["/sprites/cat"]))] {
+        let ws = worksheet(sprites.clone(), exports);
+        let dir = tempfile::tempdir().unwrap();
+        // A repeated pointer counts once.
+        let opts = selecting(
+            dir.path(),
+            &["/sprites/eagle", "/sprites/dog", "/sprites/eagle"],
+        );
+        let (_, manifest) = export::render(&ws, &opts).unwrap();
+        assert_eq!(manifest_ids(&manifest), ["/sprites/dog", "/sprites/eagle"]);
+        assert_eq!(
+            files(dir.path()),
+            ["manifest.json", "sprites/dog.png", "sprites/eagle.png"]
+        );
+    }
+}
+
+#[test]
+fn ids_write_what_the_same_exports_would() {
+    let pointers = ["/flipbooks/spin", "/sprites/a"];
+    let ws = spin_sheet(); // exports exactly these
+    for single in [false, true] {
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let exported = RenderOptions {
+            single_frames: single,
+            ..options(a.path())
+        };
+        let selected = RenderOptions {
+            single_frames: single,
+            ..selecting(b.path(), &pointers)
+        };
+        export::render(&ws, &exported).unwrap();
+        export::render(&ws, &selected).unwrap();
+        assert_eq!(contents(a.path()), contents(b.path()));
+    }
+}
+
+#[test]
+fn a_selection_leaves_other_files_alone() {
+    let ws = worksheet(json!([sprite("hero"), sprite("coin")]), None);
+    let dir = tempfile::tempdir().unwrap();
+    export::render(&ws, &options(dir.path())).unwrap();
+    let hero = dir.path().join("sprites/hero.png");
+    let (bytes, time) = (std::fs::read(&hero).unwrap(), age(&hero));
+    let (_, manifest) = export::render(&ws, &selecting(dir.path(), &["/sprites/coin"])).unwrap();
+    assert_eq!(manifest_ids(&manifest), ["/sprites/coin"]);
+    assert_eq!(std::fs::read(&hero).unwrap(), bytes);
+    assert_eq!(mtime(&hero), time);
+}
+
+#[test]
+fn a_selected_id_can_contain_a_slash() {
+    let ws = worksheet(json!([sprite("ui/button"), sprite("hero")]), None);
+    let dir = tempfile::tempdir().unwrap();
+    let opts = RenderOptions {
+        safe_build: true,
+        ..selecting(dir.path(), &["/sprites/ui/button"])
+    };
+    let (_, manifest) = export::render(&ws, &opts).unwrap();
+    assert_eq!(manifest_ids(&manifest), ["/sprites/ui/button"]);
+    let path = format!("sprites/{}.png", export::id_hash("ui/button"));
+    assert_eq!(files(dir.path()), ["manifest.json", path.as_str()]);
+}
+
+#[test]
+fn every_unknown_id_is_reported_and_nothing_written() {
+    let ws = worksheet(json!([sprite("hero")]), None);
+    let dir = tempfile::tempdir().unwrap();
+    // The last two cannot come from the command line, only from the library.
+    let unknown = ["/sprites/dragon", "/panels/hero", "hero", "/palettes/p"];
+    let mut ids = vec!["/sprites/hero"];
+    ids.extend(unknown);
+    let opts = selecting(dir.path(), &ids);
+    let errors = plan_errors(&ws, &opts);
+    let reported: Vec<&str> = errors
+        .iter()
+        .map(|d| {
+            assert_eq!(d.code, pixel_perfect::Code::ExportUnknownId);
+            let id = d.data.as_ref().unwrap()["id"].as_str().unwrap();
+            assert!(d.message.contains(id), "{}", d.message);
+            id
+        })
+        .collect();
+    assert_eq!(reported, unknown);
+    assert!(export::render(&ws, &opts).is_err());
+    assert!(files(dir.path()).is_empty());
+}
+
+// Cleanup (--clean)
+
+fn cleaning(dir: &Path) -> RenderOptions {
+    RenderOptions {
+        clean: true,
+        ..options(dir)
+    }
+}
+
+/// Renders `ids` as sprites, with `--clean`.
+fn clean_render(dir: &Path, ids: &[&str]) -> export::RenderReport {
+    let sprites: Vec<Value> = ids.iter().map(|id| sprite(id)).collect();
+    export::render_report(&worksheet(json!(sprites), None), &cleaning(dir)).unwrap()
+}
+
+/// What the render removed, relative to `dir`.
+fn removed(report: &export::RenderReport, dir: &Path) -> Vec<String> {
+    report
+        .removed
+        .iter()
+        .map(|p| {
+            let relative = p.strip_prefix(dir).unwrap().to_string_lossy();
+            relative.replace('\\', "/")
+        })
+        .collect()
+}
+
+#[test]
+fn clean_removes_the_file_of_a_renamed_sprite() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = clean_render(dir.path(), &["hero", "coin"]);
+    assert_eq!(first.clean_skipped, Some(CleanSkipped::NoManifest));
+    let second = clean_render(dir.path(), &["knight", "coin"]);
+    assert_eq!(second.clean_skipped, None);
+    assert_eq!(removed(&second, dir.path()), ["sprites/hero.png"]);
+    let after = ["manifest.json", "sprites/coin.png", "sprites/knight.png"];
+    assert_eq!(files(dir.path()), after);
+    // Nothing left to clean.
+    let third = clean_render(dir.path(), &["knight", "coin"]);
+    assert_eq!(removed(&third, dir.path()), [] as [&str; 0]);
+    assert_eq!(files(dir.path()), after);
+}
+
+#[test]
+fn without_clean_old_files_stay() {
+    let dir = tempfile::tempdir().unwrap();
+    for id in ["hero", "knight"] {
+        let ws = worksheet(json!([sprite(id)]), None);
+        let report = export::render_report(&ws, &options(dir.path())).unwrap();
+        assert_eq!(report.clean_skipped, None);
+        assert!(report.removed.is_empty());
+        assert_eq!(report.manifest.files.len(), 1);
+    }
+    assert!(dir.path().join("sprites/hero.png").is_file());
+    assert!(dir.path().join("sprites/knight.png").is_file());
+}
+
+#[test]
+fn clean_after_changing_options() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = spin_sheet();
+    let render = |opts: RenderOptions| {
+        let opts = RenderOptions {
+            clean: true,
+            ..opts
+        };
+        let report = export::render_report(&ws, &opts).unwrap();
+        removed(&report, dir.path())
+    };
+    render(single_frames(dir.path()));
+    assert_eq!(files(dir.path()).len(), 6, "4 frames, 1 sprite, manifest");
+    assert_eq!(
+        render(options(dir.path())),
+        [
+            "flipbooks/spin/0000.png",
+            "flipbooks/spin/0001.png",
+            "flipbooks/spin/0002.png",
+            "flipbooks/spin/0003.png",
+            "flipbooks/spin"
+        ]
+    );
+    assert!(!dir.path().join("flipbooks/spin").exists());
+    assert_eq!(
+        render(webp_options(dir.path())),
+        ["flipbooks/spin.png", "sprites/a.png"]
+    );
+    assert_eq!(
+        files(dir.path()),
+        ["flipbooks/spin.webp", "manifest.json", "sprites/a.webp"]
+    );
+    let safe = RenderOptions {
+        safe_build: true,
+        ..options(dir.path())
+    };
+    assert_eq!(render(safe), ["flipbooks/spin.webp", "sprites/a.webp"]);
+}
+
+#[test]
+fn clean_keeps_what_the_manifest_never_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    clean_render(dir.path(), &["hero"]);
+    for file in ["notes.txt", "sheet.json", "sprites/extra.png"] {
+        std::fs::write(dir.path().join(file), "mine").unwrap();
+    }
+    // No sprite left: the directory stays, because of the extra file.
+    let ws = common::load(json!({
+        "palettes": [{ "id": "p", "colors": [{ "char": "r", "rgba": [255, 0, 0] }] }]
+    }));
+    let report = export::render_report(&ws, &cleaning(dir.path())).unwrap();
+    assert_eq!(removed(&report, dir.path()), ["sprites/hero.png"]);
+    assert_eq!(
+        files(dir.path()),
+        [
+            "manifest.json",
+            "notes.txt",
+            "sheet.json",
+            "sprites/extra.png"
+        ]
+    );
+}
+
+/// A manifest listing `path` and `sprites/old.png`, as static images.
+fn manifest_listing(path: &str) -> String {
+    let entry = |id: &str, path: &str| json!({ "id": id, "kind": "static", "path": path, "width": 1, "height": 1 });
+    json!({
+        "options": {},
+        "files": [entry("/sprites/old", "sprites/old.png"), entry("/sprites/x", path)]
+    })
+    .to_string()
+}
+
+#[test]
+fn clean_never_deletes_the_manifest() {
+    for name in ["manifest.json", "Manifest.json"] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("manifest.json"), manifest_listing(name)).unwrap();
+        let report = clean_render(dir.path(), &["hero"]);
+        assert_eq!(report.clean_skipped, None);
+        assert!(report.removed.is_empty(), "{:?}", report.removed);
+        assert!(dir.path().join("manifest.json").is_file());
+    }
+}
+
+#[test]
+fn an_invalid_previous_manifest_disables_the_cleanup_of_one_render() {
+    let violation =
+        std::fs::read_to_string(common::fixture("manifest/schema-violation.json")).unwrap();
+    for (manifest, pointer) in [
+        (manifest_listing("../secret.png"), Some("/files/1/path")),
+        (manifest_listing("/secret.png"), Some("/files/1/path")),
+        (violation, Some("/files/0/width")),
+        ("not json".to_owned(), None),
+    ] {
+        let parent = tempfile::tempdir().unwrap();
+        let dir = parent.path().join("out");
+        std::fs::create_dir_all(dir.join("sprites")).unwrap();
+        std::fs::write(parent.path().join("secret.png"), "secret").unwrap();
+        std::fs::write(dir.join("sprites/old.png"), "old").unwrap();
+        std::fs::write(dir.join("manifest.json"), &manifest).unwrap();
+
+        let report = clean_render(&dir, &["hero"]);
+        let Some(CleanSkipped::InvalidManifest(Problem::Invalid { pointer: at, .. })) =
+            &report.clean_skipped
+        else {
+            panic!("{manifest}: {:?}", report.clean_skipped);
+        };
+        assert_eq!(at.as_deref(), pointer, "{manifest}");
+        assert!(report.removed.is_empty());
+        // Rendered as without --clean; even the valid path is kept.
+        assert_eq!(
+            files(&dir),
+            ["manifest.json", "sprites/hero.png", "sprites/old.png"]
+        );
+        assert!(parent.path().join("secret.png").is_file());
+        // The new manifest is good for the next render.
+        let next = clean_render(&dir, &["knight"]);
+        assert_eq!(removed(&next, &dir), ["sprites/hero.png"]);
+    }
+}
+
+#[test]
+fn an_invalid_previous_manifest_does_not_matter_without_clean() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("manifest.json"), "not json").unwrap();
+    let ws = worksheet(json!([sprite("hero")]), None);
+    let report = export::render_report(&ws, &options(dir.path())).unwrap();
+    assert_eq!(report.clean_skipped, None);
+    assert!(manifest::read(dir.path()).unwrap().is_some());
+}
+
+#[test]
+fn a_failed_render_cleans_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    clean_render(dir.path(), &["hero"]);
+    let before = contents(dir.path());
+    let ws = worksheet(json!([sprite("knight"), sprite("ui/button")]), None);
+    assert!(export::render_report(&ws, &cleaning(dir.path())).is_err());
+    assert_eq!(contents(dir.path()), before);
+}
+
+#[test]
+fn clean_skips_a_rename_by_letter_case() {
+    let dir = tempfile::tempdir().unwrap();
+    clean_render(dir.path(), &["Hero"]);
+    let report = clean_render(dir.path(), &["hero"]);
+    assert!(report.removed.is_empty(), "{:?}", report.removed);
+    assert!(dir.path().join("sprites/hero.png").is_file());
+    assert!(dir.path().join("sprites/Hero.png").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn clean_does_not_delete_through_a_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let (out, elsewhere) = (dir.path().join("out"), dir.path().join("elsewhere"));
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, out.join("sprites")).unwrap();
+    clean_render(&out, &["hero"]);
+    let report = clean_render(&out, &["knight"]);
+    assert!(report.removed.is_empty());
+    assert_eq!(report.remove_failures.len(), 1);
+    assert_eq!(report.remove_failures[0].path, out.join("sprites/hero.png"));
+    assert!(elsewhere.join("hero.png").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_previous_manifest_disables_the_cleanup() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    clean_render(dir.path(), &["hero"]);
+    // Write-only: the render can still replace it.
+    let path = dir.path().join("manifest.json");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o200)).unwrap();
+    if std::fs::read(&path).is_ok() {
+        return; // root ignores the permissions
+    }
+    let report = clean_render(dir.path(), &["knight"]);
+    assert!(
+        matches!(
+            report.clean_skipped,
+            Some(CleanSkipped::InvalidManifest(Problem::Unreadable(_)))
+        ),
+        "{:?}",
+        report.clean_skipped
+    );
+    assert!(report.removed.is_empty());
+    assert!(dir.path().join("sprites/hero.png").is_file());
+    assert!(dir.path().join("sprites/knight.png").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_directory_that_cannot_be_cleaned_does_not_stop_the_rest() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    for file in ["locked/a.png", "sprites/old.png"] {
+        let path = dir.path().join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "old").unwrap();
+    }
+    std::fs::write(
+        dir.path().join("manifest.json"),
+        manifest_listing("locked/a.png"),
+    )
+    .unwrap();
+    let locked = dir.path().join("locked");
+    let mode = |mode| std::fs::set_permissions(&locked, PermissionsExt::from_mode(mode)).unwrap();
+    mode(0o555);
+    let privileged = std::fs::write(locked.join("probe"), "").is_ok();
+    let report = clean_render(dir.path(), &["hero"]);
+    mode(0o755);
+    if privileged {
+        return; // root ignores the permissions
+    }
+    assert_eq!(removed(&report, dir.path()), ["sprites/old.png"]);
+    assert_eq!(report.remove_failures.len(), 1);
+    assert_eq!(report.remove_failures[0].path, locked.join("a.png"));
 }

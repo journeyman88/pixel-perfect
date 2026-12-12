@@ -40,6 +40,8 @@ fn sprites_example_covers_every_encoding() {
         safe_build: false,
         single_frames: false,
         max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        ids: None,
+        clean: false,
     };
     let (plan, _) = render(&ws, &options);
     assert!(plan.notices.is_empty());
@@ -71,6 +73,8 @@ fn composition_example_renders_its_scene() {
         safe_build: false,
         single_frames: false,
         max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        ids: None,
+        clean: false,
     };
     let (plan, _) = render(&ws, &options);
     assert!(plan.notices.is_empty());
@@ -99,6 +103,8 @@ fn masquerade_example_renders_its_scene() {
         safe_build: false,
         single_frames: false,
         max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        ids: None,
+        clean: false,
     };
     let (plan, _) = render(&ws, &options);
     assert!(plan.notices.is_empty());
@@ -118,6 +124,8 @@ fn campfire_example_renders_its_animations() {
         safe_build: false,
         single_frames: false,
         max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        ids: None,
+        clean: false,
     };
     let (plan, manifest) = render(&ws, &options);
     assert!(plan.notices.is_empty());
@@ -151,6 +159,8 @@ fn animation_example_renders_its_animations() {
         safe_build: false,
         single_frames: false,
         max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        ids: None,
+        clean: false,
     };
     let (plan, manifest) = render(&ws, &options);
     assert!(plan.notices.is_empty());
@@ -202,6 +212,8 @@ fn parallax_example_renders_its_sequence() {
         safe_build: false,
         single_frames: false,
         max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        ids: None,
+        clean: false,
     };
     let (plan, manifest) = render(&ws, &options);
     assert!(plan.notices.is_empty(), "{:?}", plan.notices);
@@ -228,6 +240,8 @@ fn campfire_example_renders_single_frames() {
         safe_build: false,
         single_frames: true,
         max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        ids: None,
+        clean: false,
     };
     let (_, manifest) = render(&ws, &options);
     for pointer in ["/flipbooks/flames", "/timelines/fire", "/scenes/campfire"] {

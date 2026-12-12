@@ -1,0 +1,18 @@
+{
+  "options": { "format": "png", "scale": 1, "safeBuild": false, "singleFrames": true },
+  "files": [
+    {
+      "id": "/flipbooks/spin", "kind": "frameCollection", "width": 8, "height": 8,
+      "frames": [
+        { "index": 0, "path": "flipbooks/spin/0000.png", "duration": { "num": 1, "den": 6 } },
+        { "index": 1, "path": "flipbooks/spin/0001.png", "duration": { "num": 1, "den": 6 } }
+      ],
+      "loop": { "num": 1, "den": 3 }
+    },
+    { "id": "/sprites/hero", "kind": "static", "path": "sprites/hero.png", "width": 8, "height": 8 },
+    {
+      "id": "/timelines/walk", "kind": "animation", "path": "timelines/walk.png",
+      "width": 8, "height": 8, "frameCount": 2, "loop": { "num": 1, "den": 1 }
+    }
+  ]
+}

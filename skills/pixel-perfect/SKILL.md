@@ -57,7 +57,8 @@ Follow this loop for every change to a worksheet:
    `manifest.json`, and `written` and `unchanged`, counts of files that
    include `manifest.json` itself.
 6. Read `out/manifest.json` to learn which files were written. Never rely
-   on the directory listing: files of earlier renders are never deleted.
+   on the directory listing: files of earlier renders stay there, unless you
+   render with `--clean`.
 
    ```text
    {
@@ -167,6 +168,8 @@ pixel-perfect validate hero.yaml scenes.json --log-format json
 pixel-perfect render art.yaml --output-path out --scale 4 --log-format json
 pixel-perfect render art.yaml -o out --single-frames --log-format json
 pixel-perfect render art.yaml -o out --format webp --safe-build --log-format json
+pixel-perfect render art.yaml -o preview --id /sprites/hero --id /flipbooks/walk --log-format json
+pixel-perfect render art.yaml -o out --clean --log-format json
 ```
 
 - `--scale N`: every pixel becomes an N×N block (1 to 64). Keep the worksheet
@@ -175,6 +178,13 @@ pixel-perfect render art.yaml -o out --format webp --safe-build --log-format jso
   `<list>/<id>/0000.png`, for tools that cannot read APNG.
 - `--format webp`: lossless WebP; PNG is smaller, use WebP only when asked.
 - `--safe-build`: file names from a hash of each id; any id works.
+- `--id POINTER`: render only this resource instead of `exports`; repeat it
+  for more. Use it to look at one resource without editing the worksheet.
+  The manifest then lists only the selected resources, so prefer a scratch
+  directory to the real output path.
+- `--clean`: delete the files the previous render wrote and this one does
+  not, such as those of a renamed sprite. It deletes only files listed in the
+  previous manifest. Not with `--id`.
 
 Every option, with its default: `pixel-perfect render --help` (and `--help`
 after any other command).
@@ -196,6 +206,15 @@ is rejected. `--scale N` reads an N× enlarged PNG back at its real size.
 `--palette ID` reuses an existing palette, `--dry-run` prints the result
 instead of writing it.
 
+`schema` prints the JSON Schema of worksheets, or of `manifest.json` or the
+log messages:
+
+```sh
+pixel-perfect schema
+pixel-perfect schema manifest
+pixel-perfect schema logging
+```
+
 `skill` prints this skill; `skill --install DIR` writes it, with its
 references and the worksheet schema, to `DIR/pixel-perfect/`:
 
@@ -203,17 +222,33 @@ references and the worksheet schema, to `DIR/pixel-perfect/`:
 pixel-perfect skill --install .claude/skills
 ```
 
+`prune` deletes every `.png` and `.webp` file under a directory that its
+`manifest.json` does not list, whoever wrote it. **Run it only when the user
+explicitly asks for it.** Never plan it on your own: not to tidy an output
+directory, not after a render with `--id`, not to fix stale files. To remove
+the stale files of your own renders, use `render --clean`. When the user does
+ask for it:
+
+1. Ask the user to confirm. Name the directory, and say that every `.png` and
+   `.webp` file under it that `manifest.json` does not list will be deleted.
+2. Only after the user confirms, run it with `--force`, since you cannot
+   answer its prompt:
+
+   ```sh
+   pixel-perfect prune out --force --log-format json
+   ```
+
 `watch` renders again on every save until Ctrl+C. It is a live preview for
 people: it never ends on its own, so do not run it as an agent; run
 `render` after each change instead.
 
 Exit codes:
 
-| Code | `validate` | `render` | `import` | `skill` |
-|---|---|---|---|---|
-| `0` | all valid | written | imported | done |
-| `1` | a worksheet is invalid | worksheet or render request invalid | worksheet invalid or import rejected | — |
-| `2` | usage error, unreadable file, unknown extension | same, or a file cannot be written | usage error, unreadable file | a file cannot be written |
+| Code | `validate` | `render` | `import` | `skill` | `schema` | `prune` |
+|---|---|---|---|---|---|---|
+| `0` | all valid | written | imported | done | printed | done, or nothing to delete |
+| `1` | a worksheet is invalid | worksheet or render request invalid | worksheet invalid or import rejected | — | — | no `manifest.json`, or not a valid one |
+| `2` | usage error, unreadable file, unknown extension | same, or a file cannot be written | usage error, unreadable file | a file cannot be written | unknown name | usage error, unreadable directory, `--force` missing |
 
 ## References
 

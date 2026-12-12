@@ -41,6 +41,8 @@ pixel-perfect render hero.json --output-path out --scale 4
 | `--scale <N>` | `1` | Integer upscale, 1–64: every pixel becomes an N×N block. |
 | `--safe-build` | off | Name files by a hash of their id (see below). |
 | `--single-frames` | off | Write animations as one still image per frame (see [Single frames](#single-frames)). |
+| `--id <POINTER>` | | Render only this resource, such as `/sprites/hero`. Can be repeated (see [Choosing resources](#choosing-resources)). |
+| `--clean` | off | Delete the files of the previous render that this one no longer writes (see [Cleanup](#cleanup)). |
 | `--max-image-size <SIZE>` | `1GiB` | Largest image the engine may build (see below). |
 | `--threads <N>` | physical cores | Worker threads for rendering and encoding (see below). |
 | `--log-format <format>` | `human` | Messages as text, or `json` (see [Machine-readable output](automation.md#machine-readable-output)). |
@@ -123,17 +125,18 @@ durations add up to `loop`:
 }
 ```
 
-Take the frames from the manifest, not from the directory listing. Files from
-earlier renders are never deleted, so if an animation is rendered again with
-fewer frames, the old extra frames stay on disk.
+Take the frames from the manifest, not from the directory listing. Without
+[`--clean`](#cleanup), files from earlier renders are not deleted, so if an
+animation is rendered again with fewer frames, the old extra frames stay on
+disk.
 
 Each image is stored as an **indexed PNG** (1, 2, 4 or 8 bits per pixel) when
 it has at most 256 distinct colors, and as **RGBA** otherwise. The count is
 made on the final pixels, so the choice is always the smallest lossless one.
 Output is deterministic: the same compiled engine with the same worksheet
 and options gives byte-identical files. Nothing is written if the worksheet
-or the export request is invalid, and files from earlier renders are never
-deleted. A file that already has exactly the new content is not rewritten and
+or the export request is invalid, and files from earlier renders are deleted
+only with [`--clean`](#cleanup). A file that already has exactly the new content is not rewritten and
 keeps its modification time, so tools that reload changed files reload only
 the images that really changed.
 
@@ -172,6 +175,60 @@ the limit applies to all its frames together, since they are kept in memory
 until the shared palette is known. SIZE is a number of bytes with an optional `KiB`, `MiB`, `GiB` or
 `TiB` suffix, or `none` for no limit. It is a guard against mistakes, not a
 memory budget: the peak memory use is a few times the largest image.
+
+### Choosing resources
+
+```sh
+# Render two resources only, whatever the worksheet exports.
+pixel-perfect render hero.json -o out --id /sprites/hero --id /flipbooks/beat
+```
+
+`--id` takes the pointer of a resource, written as in `exports`:
+`/<collection>/<id>`. The render is the same as if `exports` listed exactly
+those pointers: `exports` itself is ignored, and a repeated pointer counts
+once. A pointer that names no resource is an error, and nothing is written.
+
+The manifest then lists **only the selected resources**. The files of the
+others stay on disk, but no manifest mentions them any more. To get a complete
+manifest back, render once without `--id`.
+
+### Cleanup
+
+```sh
+# Render, then delete what the previous render wrote and this one did not.
+pixel-perfect render hero.json -o out --clean
+```
+
+Rename or remove a resource, or change `--format`, `--safe-build` or
+`--single-frames`, and the files of the previous render stay on disk.
+`--clean` deletes them: it reads the `manifest.json` already in the output
+path, renders, then deletes the files that manifest lists and the new one does
+not. Directories left empty are removed too, but never the output path. Each
+deletion is printed:
+
+```text
+removed out/sprites/hero.png
+```
+
+Only files listed in the previous manifest are ever deleted:
+
+- Without a previous manifest, nothing is deleted.
+- If the previous manifest is not valid, or lists a path that could lead
+  outside the output path, a warning is printed and nothing is deleted. The
+  render goes on and writes a new manifest, so the next `--clean` works
+  again. Files only the invalid manifest listed are left for you to delete.
+- Symbolic links to directories are not followed: a file behind one is kept,
+  with a warning.
+- A render that fails deletes nothing.
+
+A file that cannot be deleted gives a warning and does not change the exit
+code. If an id changes only by letter case, the old file is kept, because on
+some file systems it is the new file.
+
+`--clean` cannot be used with `--id`: every resource not selected would look
+stale. For the same reason, the first `--clean` after a render with `--id`
+knows only the files of that render. To delete everything the manifest does
+not list, use [`prune`](#prune).
 
 ## WebP
 
@@ -256,8 +313,8 @@ In a sequence it counts only if some `setVisible` can show it.
 pixel-perfect watch hero.json -o out --scale 4
 ```
 
-`watch` takes the same options as `render` and writes exactly what `render`
-would. It renders once at start, then again after each save. It works both
+`watch` takes the same options as `render`, `--id` and `--clean` included, and
+writes exactly what `render` would. It renders once at start, then again after each save. It works both
 with editors that write the file in place and with editors that save by
 renaming a temporary file over it. After each render it prints one line to
 standard error:
@@ -268,6 +325,10 @@ hero.json: 4:18: invalid JSON: expected `,` or `]` at line 4 column 18
 [2] failed: 1 diagnostic
 [3] rendered: 1 written, 6 unchanged, 12 ms
 ```
+
+With `--clean`, every render cleans up after the one before, and the line also
+says how many files and directories were removed:
+`[2] rendered: 2 written, 6 unchanged, 1 removed, 14 ms`.
 
 A worksheet that does not parse or validate prints its diagnostics, as
 `render` does, and leaves the previous output untouched. `watch` keeps running
@@ -283,6 +344,52 @@ Exit codes: `0` when stopped with Ctrl+C, `130` when a second Ctrl+C stops it
 during a render, and `2` if the worksheet cannot be read or watched at start.
 After a second Ctrl+C the output can be incomplete: run `render` or `watch`
 again to the same output path.
+
+## Prune
+
+```sh
+# Delete every image under out that out/manifest.json does not list.
+pixel-perfect prune out
+```
+
+**`prune` deletes every `.png` and `.webp` file under the directory, at any
+depth, that its `manifest.json` does not list**, including images
+pixel-perfect did not write. After a render with `--id`, the manifest lists
+only the selected resources, so `prune` deletes the images of all the others.
+Do not run it on a directory that also holds images of your own.
+
+The directory is required: there is no default, not even the current
+directory. `prune` lists the files and asks before deleting anything:
+
+```text
+out/sprites/hero.png
+out/sprites/old.png
+delete 2 files (and the directories left empty)? [y/N] y
+removed out/sprites/hero.png
+removed out/sprites/old.png
+pruned 2 files and directories
+```
+
+Only `y` or `yes` deletes; any other answer deletes nothing and ends with
+exit code 0. `--force` deletes without listing or asking. It is required when
+there is nobody to ask: when standard input or standard error is not a
+terminal, as in scripts and CI, and with `--log-format json`.
+
+`manifest.json` and files with other extensions are never deleted. Names are
+compared without regard to letter case, symbolic links to directories are not
+followed, and directories left empty are removed, except the one given.
+
+| | `render --clean` | `prune` |
+|---|---|---|
+| Deletes | files of the previous render | every image not in the manifest |
+| Files pixel-perfect did not write | kept | deleted, if `.png` or `.webp` |
+| Without a manifest | renders, deletes nothing | error |
+| With an invalid manifest | renders, deletes nothing, warns | error |
+
+Exit codes: `0` pruned, nothing to delete, or not confirmed; `1` no
+`manifest.json` in the directory, or not a valid one; `2` usage error,
+unreadable directory, or `--force` needed. A file that cannot be deleted gives
+a warning and does not change the exit code.
 
 ## Import
 
@@ -341,3 +448,21 @@ extended in place. JSON may use any layout. TOML is edited with `toml_edit`.
 
 Exit codes: `0` imported, `1` worksheet invalid or import rejected, `2` usage
 error or unreadable file.
+
+## Schema
+
+```sh
+# Print the JSON Schema of worksheets, for an editor or a validator.
+pixel-perfect schema > worksheet.schema.json
+```
+
+`schema` prints a JSON Schema (draft 2020-12) embedded in the binary, so it
+always matches the version that runs:
+
+| Command | Schema of |
+|---|---|
+| `schema` or `schema worksheet` | worksheets |
+| `schema manifest` | the `manifest.json` every render writes |
+| `schema logging` | the messages of `--log-format json` |
+
+Exit codes: `0` printed, `2` unknown name.

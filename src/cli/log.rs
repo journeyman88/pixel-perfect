@@ -12,15 +12,17 @@
 
 use std::any::Any;
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
+use pixel_perfect::cleanup::{PruneError, Removal, RemoveFailure};
 use pixel_perfect::error::{Code, Diagnostic, Level, LoadError, Location};
-use pixel_perfect::export::{Notice, RenderError, RenderReport};
+use pixel_perfect::export::{CleanSkipped, Notice, RenderError, RenderReport};
 use pixel_perfect::import::{Imported, Problem};
+use pixel_perfect::manifest;
 
 use crate::skill::Installed;
 
@@ -157,6 +159,10 @@ impl Sink {
         }
     }
 
+    pub fn format(&self) -> LogFormat {
+        self.format
+    }
+
     /// Writes `message` as JSON, or `human` as text. `human` is `None` for
     /// messages that have no text form.
     fn emit(&self, message: Message, human: Option<String>) {
@@ -229,7 +235,12 @@ impl Sink {
             .file(file)
             .location(d.location.clone());
         message.data = d.data.clone();
-        self.emit(message, Some(format!("{}: {d}", file.display())));
+        let human = match d.code {
+            // About the command line: there is no place in the file to show.
+            Code::ExportUnknownId => format!("{}: {}", file.display(), d.message),
+            _ => format!("{}: {d}", file.display()),
+        };
+        self.emit(message, Some(human));
     }
 
     /// Information about the render of `file`.
@@ -287,12 +298,127 @@ impl Sink {
         self.emit(m, Some(human));
     }
 
-    /// A successful render of `file`. `index` is the render number of
-    /// `watch`; `render` has none and prints nothing in `human` mode.
+    /// `--clean` deletes nothing, because of the manifest at `manifest`.
+    pub fn clean_skipped(&self, manifest: &Path, why: &CleanSkipped) {
+        let file = manifest.display();
+        match why {
+            CleanSkipped::NoManifest => self.emit(
+                Message::new(
+                    Code::CleanNoManifest,
+                    "no previous manifest; nothing to clean",
+                )
+                .file(manifest),
+                Some(format!("no previous manifest at {file}; nothing to clean")),
+            ),
+            CleanSkipped::InvalidManifest(problem) => {
+                let text = format!("cannot use the previous manifest, nothing cleaned: {problem}");
+                let mut message = Message::new(Code::CleanInvalidManifest, text.clone());
+                message = message.file(manifest);
+                let mut place = file.to_string();
+                if let manifest::Problem::Invalid {
+                    pointer: Some(pointer),
+                    ..
+                } = problem
+                {
+                    let location = Location::pointer(pointer.clone());
+                    place = format!("{place}: {location}");
+                    message = message.location(location);
+                }
+                self.emit(message, Some(format!("warning: {place}: {text}")));
+            }
+        }
+    }
+
+    /// What `--clean` or `prune` deleted, and what it could not.
+    pub fn removal(&self, removed: &[PathBuf], failures: &[RemoveFailure]) {
+        for path in removed {
+            self.emit(
+                Message::new(Code::CleanRemoved, "removed").file(path),
+                Some(format!("removed {}", path.display())),
+            );
+        }
+        for RemoveFailure { path, reason } in failures {
+            self.emit(
+                Message::new(Code::CleanRemoveFailed, format!("cannot remove: {reason}"))
+                    .file(path),
+                Some(format!(
+                    "warning: cannot remove {}: {reason}",
+                    path.display()
+                )),
+            );
+        }
+    }
+
+    /// `prune` cannot use the directory `dir`.
+    pub fn prune_error(&self, dir: &Path, e: &PruneError) {
+        let manifest = dir.join(manifest::FILE_NAME);
+        let message = match e {
+            PruneError::NoManifest => Message::new(
+                Code::PruneNoManifest,
+                "no manifest here: not the output path of a render",
+            )
+            .file(&manifest),
+            PruneError::Unreadable { path, reason } => {
+                Message::new(Code::InputUnreadable, reason.clone()).file(path)
+            }
+            PruneError::InvalidManifest { message, pointer } => {
+                let m = Message::new(Code::PruneInvalidManifest, message.clone()).file(&manifest);
+                match pointer {
+                    Some(pointer) => m.location(Location::pointer(pointer.clone())),
+                    None => m,
+                }
+            }
+        };
+        let file = message.file.as_deref().unwrap_or_default();
+        let human = match &message.location {
+            Location::Unknown => format!("{file}: {}", message.message),
+            place => format!("{file}: {place}: {}", message.message),
+        };
+        self.emit(message, Some(human));
+    }
+
+    /// `prune` would delete files of `dir` but cannot ask, because of `why`.
+    pub fn prune_needs_force(&self, dir: &Path, why: &str) {
+        let text =
+            format!("prune needs confirmation, but {why}; use --force to delete without asking");
+        let human = format!("error: {text}");
+        self.emit(
+            Message::new(Code::PruneConfirmationRequired, text).file(dir),
+            Some(human),
+        );
+    }
+
+    /// The user did not confirm `prune`.
+    pub fn prune_declined(&self, dir: &Path) {
+        let text = "nothing deleted";
+        self.emit(
+            Message::new(Code::PruneDeclined, text).file(dir),
+            Some(text.into()),
+        );
+    }
+
+    /// `prune` finished on `dir`.
+    pub fn prune_completed(&self, dir: &Path, removal: &Removal) {
+        let mut data = Map::new();
+        data.insert("removed".into(), removal.removed.len().into());
+        data.insert("failed".into(), removal.failures.len().into());
+        let text = format!("pruned {} files and directories", removal.removed.len());
+        self.emit(
+            Message::new(Code::PruneCompleted, text.clone())
+                .file(dir)
+                .data(data),
+            Some(text),
+        );
+    }
+
+    /// A successful render of `file`. `removed` counts what `--clean`
+    /// deleted, if it was given. `index` is the render number of `watch`;
+    /// `render` has none and prints nothing in `human` mode.
     pub fn render_completed(
         &self,
         file: &Path,
         report: &RenderReport,
+        removed: Option<usize>,
         manifest: &Path,
         elapsed: Duration,
         index: Option<usize>,
@@ -305,13 +431,17 @@ impl Sink {
             manifest.to_string_lossy().into_owned().into(),
         );
         data.insert("durationMs".into(), (elapsed.as_millis() as u64).into());
+        if let Some(n) = removed {
+            data.insert("removed".into(), n.into());
+        }
         if let Some(n) = index {
             data.insert("index".into(), n.into());
         }
         let text = format!(
-            "rendered: {} written, {} unchanged, {} ms",
+            "rendered: {} written, {} unchanged, {}{} ms",
             report.written,
             report.unchanged,
+            removed.map_or(String::new(), |n| format!("{n} removed, ")),
             elapsed.as_millis()
         );
         let human = index.map(|n| format!("[{n}] {text}"));

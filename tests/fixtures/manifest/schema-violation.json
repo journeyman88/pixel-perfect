@@ -1,0 +1,6 @@
+{
+  "options": { "format": "png", "scale": 1, "safeBuild": false, "singleFrames": false },
+  "files": [
+    { "id": "/sprites/hero", "kind": "static", "path": "sprites/hero.png", "width": 0, "height": 8 }
+  ]
+}

@@ -41,7 +41,7 @@ Without `--force`, when there is something to delete, `prune` SHALL ask for
 confirmation before deleting anything. It SHALL print to standard error the
 paths of the files to delete, one per line, joined to `<dir>` as given and
 sorted, followed by the question `delete N files (and the directories left
-empty)? [y/N] `, and read one line from standard input. Only `y` or `yes`,
+empty)? [y/N] ` (`delete 1 file …` for a single file), and read one line from standard input. Only `y` or `yes`,
 in any letter case and ignoring surrounding white space, SHALL confirm. Any
 other answer, an empty line or the end of input SHALL decline: nothing is
 deleted, a `PP-000041` (`prune/declined`) notice is printed, and the exit

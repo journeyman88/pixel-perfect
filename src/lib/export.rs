@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The pixel-perfect Authors
 
-//! Export planning, file naming, writing and the manifest.
+//! Export planning, file naming and writing.
 //!
 //! Rendering runs in two phases: [`plan`] decides every output and collects
 //! all errors without touching the disk; [`write`] renders and writes only a
@@ -12,15 +12,20 @@ use std::path::{Path, PathBuf};
 
 use blake2::{Blake2b, Digest, digest::consts::U8};
 use rayon::prelude::*;
-use serde::Serialize;
 
 use crate::animate::{self, Animation, MAX_FRAMES};
-use crate::error::{Code, Diagnostic};
+use crate::cleanup::{self, Removal, RemoveFailure};
+use crate::error::{Code, Diagnostic, Location};
+use crate::manifest::{self, Problem};
 use crate::model::{ElementSource, Panel, Transform, Transition};
 use crate::raster::{self, Image};
 use crate::semantic::ResolvedWorksheet;
 use crate::webp::{self, WebpError, WebpFrame};
 use crate::{encode, render, time};
+
+pub use crate::manifest::{
+    EntryKind, Fraction, Manifest, ManifestEntry, ManifestFrame, ManifestOptions,
+};
 
 /// Collections that can be exported, in worksheet order.
 const COLLECTIONS: [&str; 6] = [
@@ -147,6 +152,12 @@ pub struct RenderOptions {
     /// Largest image, in bytes of RGBA8, the engine may build; `None` for no
     /// limit. See [`DEFAULT_MAX_IMAGE_SIZE`].
     pub max_image_size: Option<u64>,
+    /// Export pointers to render instead of the worksheet's `exports`
+    /// (`--id`). A pointer given twice counts once.
+    pub ids: Option<Vec<String>>,
+    /// After the render, delete the files the previous manifest lists and
+    /// the new one does not (`--clean`).
+    pub clean: bool,
 }
 
 /// One resource to write: a file, or a directory of frames.
@@ -165,13 +176,6 @@ pub struct PlannedOutput {
     pub height: u32,
     /// Loop length of an animated resource; `None` for a static image.
     pub loop_seconds: Option<Fraction>,
-}
-
-/// An exact number of seconds, reduced to lowest terms.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct Fraction {
-    pub num: u64,
-    pub den: u64,
 }
 
 /// Everything a render will do.
@@ -200,94 +204,18 @@ impl std::fmt::Display for Notice {
     }
 }
 
-/// The `manifest.json` written next to the outputs, as defined by
-/// `schema/manifest.schema.json`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Manifest {
-    pub options: ManifestOptions,
-    /// One entry per exported resource, sorted by `id`.
-    pub files: Vec<ManifestEntry>,
-}
-
-impl Manifest {
-    /// The entry of the resource with export pointer `id`.
-    pub fn entry(&self, id: &str) -> Option<&ManifestEntry> {
-        let i = self
-            .files
-            .binary_search_by(|e| e.id.as_str().cmp(id))
-            .ok()?;
-        Some(&self.files[i])
-    }
-}
-
-/// The command-line options a render was made with.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ManifestOptions {
-    pub format: &'static str,
-    pub scale: u32,
-    pub safe_build: bool,
-    pub single_frames: bool,
-}
-
-/// How a resource is written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum EntryKind {
-    /// A single still image.
-    Static,
-    /// A single animated image.
-    Animation,
-    /// One still image per frame (`--single-frames`).
-    FrameCollection,
-}
-
-/// Fields are serialized in declaration order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ManifestEntry {
-    /// Export pointer, e.g. `/sprites/hero`.
-    pub id: String,
-    pub kind: EntryKind,
-    /// The file; `None` for a frame collection.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub path: Option<String>,
-    pub width: u32,
-    pub height: u32,
-    /// Frames written, for an animation.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub frame_count: Option<usize>,
-    /// The frame files in playback order, for a frame collection.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub frames: Option<Vec<ManifestFrame>>,
-    /// Loop length in seconds, for animated resources.
-    #[serde(rename = "loop", skip_serializing_if = "Option::is_none")]
-    pub loop_seconds: Option<Fraction>,
-}
-
-/// One frame of a frame collection.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ManifestFrame {
-    pub index: usize,
-    pub path: String,
-    /// How long the frame is shown, in seconds.
-    pub duration: Fraction,
-}
-
-impl ManifestEntry {
-    /// The entry of `output`. `frame_count` and `frames` are filled in when
-    /// the animation is encoded.
-    fn new(output: &PlannedOutput) -> Self {
-        Self {
-            id: output.pointer.clone(),
-            kind: output.kind,
-            path: (output.kind != EntryKind::FrameCollection).then(|| output.path.clone()),
-            width: output.width,
-            height: output.height,
-            frame_count: None,
-            frames: None,
-            loop_seconds: output.loop_seconds,
-        }
+/// The manifest entry of `output`. `frame_count` and `frames` are filled in
+/// when the animation is encoded.
+fn manifest_entry(output: &PlannedOutput) -> ManifestEntry {
+    ManifestEntry {
+        id: output.pointer.clone(),
+        kind: output.kind,
+        path: (output.kind != EntryKind::FrameCollection).then(|| output.path.clone()),
+        width: output.width,
+        height: output.height,
+        frame_count: None,
+        frames: None,
+        loop_seconds: output.loop_seconds,
     }
 }
 
@@ -651,6 +579,15 @@ fn seconds_text(f: &Fraction) -> String {
     }
 }
 
+/// Splits an export pointer, `/<collection>/<id>`, into its collection and
+/// its id, which can contain `/`. `None` if it has another form or the
+/// collection cannot be exported.
+pub fn split_pointer(pointer: &str) -> Option<(&'static str, &str)> {
+    let (collection, id) = pointer.strip_prefix('/')?.split_once('/')?;
+    let collection = COLLECTIONS.iter().find(|&&c| c == collection)?;
+    (!id.is_empty()).then_some((*collection, id))
+}
+
 /// Decides every output of a render, or returns every problem found.
 pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec<Diagnostic>> {
     let mut diagnostics = Vec::new();
@@ -658,17 +595,38 @@ pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec
 
     // Selection: (collection, id). Every collection is exportable.
     let mut selected: Vec<(&'static str, String)> = Vec::new();
-    match &ws.model.exports {
-        Some(exports) => {
+    match (&options.ids, &ws.model.exports) {
+        (Some(ids), _) => {
+            let mut seen = HashSet::new();
+            for pointer in ids.iter().filter(|p| seen.insert(p.as_str())) {
+                match split_pointer(pointer) {
+                    Some((collection, id)) if locate(ws, collection, id).is_some() => {
+                        selected.push((collection, id.to_owned()));
+                    }
+                    _ => {
+                        let mut data = serde_json::Map::new();
+                        data.insert("id".into(), pointer.clone().into());
+                        diagnostics.push(
+                            Diagnostic::new(
+                                Code::ExportUnknownId,
+                                Location::Unknown,
+                                format!("--id {pointer}: the worksheet has no such resource"),
+                            )
+                            .with_data(data),
+                        );
+                    }
+                }
+            }
+        }
+        (None, Some(exports)) => {
             for pointer in exports {
-                let (collection, id) = pointer[1..].split_once('/').unwrap_or_default();
-                let Some(&collection) = COLLECTIONS.iter().find(|&&c| c == collection) else {
+                let Some((collection, id)) = split_pointer(pointer) else {
                     continue; // unreachable after validation
                 };
                 selected.push((collection, id.to_owned()));
             }
         }
-        None => {
+        (None, None) => {
             for collection in COLLECTIONS {
                 for id in collection_ids(ws, collection) {
                     selected.push((collection, id.to_owned()));
@@ -895,7 +853,7 @@ pub fn animation_bytes(
 
 /// Builds the manifest of a plan. `frames` is filled in by [`write`].
 pub fn manifest(plan: &Plan, options: &RenderOptions) -> Manifest {
-    let mut files: Vec<ManifestEntry> = plan.outputs.iter().map(ManifestEntry::new).collect();
+    let mut files: Vec<ManifestEntry> = plan.outputs.iter().map(manifest_entry).collect();
     files.sort_by(|a, b| a.id.cmp(&b.id));
     Manifest {
         options: ManifestOptions {
@@ -1041,11 +999,9 @@ fn write_counted(
         };
         counts.add(write_file(&options.output_path.join(&output.path), &bytes)?);
     }
-    let mut json = serde_json::to_string_pretty(&manifest).expect("manifest serializes");
-    json.push('\n');
     counts.add(write_file(
-        &options.output_path.join("manifest.json"),
-        json.as_bytes(),
+        &options.output_path.join(manifest::FILE_NAME),
+        manifest.to_json().as_bytes(),
     )?);
     Ok((manifest, counts))
 }
@@ -1059,6 +1015,23 @@ pub struct RenderReport {
     pub written: usize,
     /// Files that already had exactly the new content and were left untouched.
     pub unchanged: usize,
+    /// Why `--clean` did not clean, if it could not.
+    pub clean_skipped: Option<CleanSkipped>,
+    /// Deleted by `--clean`: files sorted by path, then the directories they
+    /// left empty, deepest first.
+    pub removed: Vec<PathBuf>,
+    /// What `--clean` could not delete.
+    pub remove_failures: Vec<RemoveFailure>,
+}
+
+/// Why a render with `--clean` deleted nothing: it has no usable list of the
+/// files of the previous render.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CleanSkipped {
+    /// The output path has no manifest.
+    NoManifest,
+    /// The manifest cannot be used.
+    InvalidManifest(Problem),
 }
 
 /// Plans and writes a render.
@@ -1069,17 +1042,36 @@ pub fn render(
     render_report(ws, options).map(|r| (r.plan, r.manifest))
 }
 
-/// Plans and writes a render, reporting how many files were written.
+/// Plans and writes a render, then cleans up after the previous one if
+/// asked to, reporting what was written and deleted.
 pub fn render_report(
     ws: &ResolvedWorksheet,
     options: &RenderOptions,
 ) -> Result<RenderReport, RenderError> {
     let plan = plan(ws, options).map_err(RenderError::Plan)?;
+    // Read before writing: the new manifest replaces the previous one.
+    let (previous, clean_skipped) =
+        match options.clean.then(|| manifest::read(&options.output_path)) {
+            None => (None, None),
+            Some(Ok(Some(paths))) => (Some(paths), None),
+            Some(Ok(None)) => (None, Some(CleanSkipped::NoManifest)),
+            Some(Err(problem)) => (None, Some(CleanSkipped::InvalidManifest(problem))),
+        };
     let (manifest, counts) = write_counted(ws, &plan, options)?;
+    let Removal { removed, failures } = previous.map_or_else(Removal::default, |previous| {
+        let current = manifest.paths();
+        let stale = previous
+            .iter()
+            .filter(|p| !current.contains(p) && !p.eq_ignore_ascii_case(manifest::FILE_NAME));
+        cleanup::remove(&options.output_path, stale.map(PathBuf::from))
+    });
     Ok(RenderReport {
         plan,
         manifest,
         written: counts.written,
         unchanged: counts.unchanged,
+        clean_skipped,
+        removed,
+        remove_failures: failures,
     })
 }

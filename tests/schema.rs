@@ -302,3 +302,20 @@ fn action_targets_layers_not_elements() {
     set(&mut doc, "/sequences/0/actions/2/_element", json!("light"));
     assert_error_within(&errors(doc), "/sequences/0/actions/2");
 }
+
+#[test]
+fn embedded_schemas_are_the_files_of_the_schema_directory() {
+    use pixel_perfect::schema;
+    for (embedded, file) in [
+        (schema::WORKSHEET_SCHEMA, "worksheet.schema.json"),
+        (schema::MANIFEST_SCHEMA, "manifest.schema.json"),
+        (schema::LOGGING_SCHEMA, "logging.schema.json"),
+    ] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("schema")
+            .join(file);
+        assert_eq!(embedded.as_bytes(), std::fs::read(path).unwrap(), "{file}");
+        serde_json::from_str::<serde_json::Value>(embedded)
+            .unwrap_or_else(|e| panic!("{file}: {e}"));
+    }
+}

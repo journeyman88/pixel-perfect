@@ -58,15 +58,17 @@ otherwise.
 `WORKSHEET_SCHEMA`, all `include_str!`. The library needs the manifest schema
 anyway, to validate the previous manifest, so the CLI reads the constants
 from there instead of embedding the files a second time. This lifts the
-`stable-manifest` non-goal, but only as `&'static str` constants: the library
-still has no API for parsing or validating manifests.
+`stable-manifest` non-goal. The library also exposes `manifest::read`, but
+it returns only the listed paths: there is still no API that parses a manifest
+back into its entries.
 
 The CLI takes `schema [NAME]` as a clap `ValueEnum` (`worksheet`, `manifest`,
 `logging`) with `worksheet` as the default, so typos are usage errors and
 `--help` lists the names. A flag (`--manifest`) was rejected: three mutually
-exclusive flags say less than one argument. The bytes are written with
-`print!`, not `println!`, because the files already end with a newline and
-the spec asks for identical output.
+exclusive flags say less than one argument. The bytes are written as they
+are, without an added newline, because the files already end with one and the
+spec asks for identical output. A closed pipe is ignored, where `print!`
+would panic.
 
 ### `manifest.rs`: one owner for `manifest.json`
 Today the manifest types, their construction and their serialization live in
@@ -86,7 +88,8 @@ code that touches the format:
   not exist; `Problem::Unreadable` for an I/O error; `Problem::Invalid` with
   a message and an optional JSON pointer for invalid JSON, a schema violation
   (`MANIFEST_SCHEMA`) or a path that fails the lexical rules (relative, `/`
-  separators, no empty, `.` or `..` segment). Validation always applies every
+  separators, no empty, `.` or `..` segment; a path starting with a Windows
+  drive, such as `C:`, is absolute on every system). Validation always applies every
   rule, whoever the caller is;
 - `Paths`: the paths of `files[*].path` and `files[*].frames[*].path`, the
   same list taken from a freshly built `Manifest`, and a case-insensitive
@@ -151,7 +154,9 @@ does not matter anyway since the manifest is sorted.
    The output path itself is never removed.
 
 `RenderReport` gains `removed: Vec<PathBuf>` (files, then directories, in
-reporting order) and `remove_failures: Vec<(PathBuf, io::Error)>`. The CLI
+reporting order), `remove_failures: Vec<RemoveFailure>` (the path and the
+reason as text, so that the report stays `Clone` and `PartialEq`) and
+`clean_skipped: Option<CleanSkipped>` (no manifest, or the `Problem`). The CLI
 turns them into `clean/removed` and `clean/remove-failed` messages. Keeping
 filesystem effects in the library and messages in the CLI follows how
 `render_report` already reports written and unchanged counts.
@@ -199,9 +204,10 @@ ends in `.png` or `.webp` (ASCII case-insensitive) and whose path relative to
 `<dir>`, with `/` separators, is not in the lowercased keep-list. Deletion,
 empty-directory pruning, ordering and the `clean/removed` and
 `clean/remove-failed` messages are the same code as for `--clean`, in
-`src/lib/cleanup.rs`. The scan compares through `manifest::Paths`. The deletion plan
-(files, then the directories that would become empty) is computed before any
-prompt or deletion.
+`src/lib/cleanup.rs`. The scan compares through `manifest::Paths`. The list
+of files is complete before any prompt or deletion. The directories left empty
+are found while deleting, since a file that cannot be deleted keeps its
+directory.
 
 ### `prune` confirmation instead of a dry run
 Like `rm` and `rm -f`: without `--force`, `prune` lists the files and asks
@@ -220,10 +226,12 @@ would make `--force` meaningless in scripts, and doing nothing with exit 0
 would hide that nothing happened. A declined prompt is a normal outcome
 (exit 0, `prune/declined`), as when `rm -i` is answered `n`.
 
-The confirmation is read through a small trait (`Confirm`) implemented over
-stdin/stderr in the CLI. Tests drive the prompt logic with scripted answers,
-and test the terminal detection through the non-terminal path, which needs no
-pseudo-terminal.
+The confirmation is a function generic over its input (`BufRead`) and output
+(`Write`), so unit tests drive it with scripted answers. If the question cannot
+be shown or the answer cannot be read, the answer is no. For end-to-end tests
+without a pseudo-terminal, debug builds read `PIXEL_PERFECT_TEST_TERMINAL`,
+which makes `prune` ask through a pipe, like the existing
+`PIXEL_PERFECT_TEST_PANIC`. Release builds ignore both.
 
 Only `.png` and `.webp` are image files because they are the only formats
 the engine writes. A file named `*.png` that pixel-perfect never wrote is
@@ -237,6 +245,9 @@ confirmation shows the list before anything is deleted.
 ### Human output
 - `clean/removed`: `removed <path>`, one line per file or directory.
 - `clean/no-manifest`: `no previous manifest at <path>; nothing to clean`.
+- `clean/invalid-manifest`: `warning: <manifest>: <pointer>: cannot use the
+  previous manifest, nothing cleaned: <problem>`, without the pointer when
+  there is none.
 - `clean/remove-failed`: `warning: cannot remove <path>: <io error>`.
 - `watch` summary: `, N removed` is inserted before the duration when
   `--clean` is set.
@@ -270,10 +281,13 @@ gets the rows, and `tests/codes.rs` checks that table against
   Deleting the new file on macOS or Windows would be much worse.
 - [Unicode normalization: macOS may store NFD names, so a previous path and a
   new one can differ in bytes but name the same file] → Paths come from ids
-  the engine wrote, unchanged. The comparison is between two manifests, not
-  against directory listings, so only an id re-typed in another
-  normalization is affected, and it falls under the same skip-or-orphan
-  trade-off. Not handled further.
+  the engine wrote, unchanged. `--clean` compares two manifests, not directory
+  listings, so only an id re-typed in another normalization is affected, and
+  it falls under the same skip-or-orphan trade-off. `prune` does compare with
+  a directory listing: on a file system that rewrites names as NFD (HFS+;
+  APFS keeps them), a listed image with accented letters in its id looks
+  stale and is deleted. The confirmation shows it, and a render writes it
+  again. Not handled further: normalizing needs a new dependency.
 - [`prune` on a partial manifest, or on a working directory that holds other
   PNG files, deletes them] → By design, as the user asked. Documented in
   `docs/usage.md` with a warning; without `--force` the list is shown and

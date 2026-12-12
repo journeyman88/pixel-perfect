@@ -4,8 +4,9 @@
 //! The `pixel-perfect` command line. The engine is the `pixel_perfect`
 //! library in `src/lib/`; this crate adds what only the command line needs:
 //! argument parsing ([`args`]), messages on standard error ([`log`]), the
-//! `watch` loop ([`watch`]) and the agent skill ([`skill`]). See the
-//! "Layout" section of the library documentation.
+//! `watch` loop ([`watch`]), the confirmation of `prune` ([`prune`]) and the
+//! agent skill ([`skill`]). See the "Layout" section of the library
+//! documentation.
 
 use std::ffi::OsString;
 use std::io::Write as _;
@@ -19,12 +20,14 @@ use std::time::{Duration, Instant};
 
 use clap::Parser;
 use notify::{RecursiveMode, Watcher};
+use pixel_perfect::cleanup::PruneError;
 use pixel_perfect::export::{self, RenderError, RenderOptions, RenderReport};
 use pixel_perfect::import::{self, ImportError, ImportOptions};
-use pixel_perfect::{Code, LoadError, ResolvedWorksheet};
+use pixel_perfect::{Code, LoadError, ResolvedWorksheet, cleanup, manifest};
 
 mod args;
 mod log;
+mod prune;
 mod skill;
 mod watch;
 
@@ -122,6 +125,11 @@ fn run(command: Command, sink: &'static Sink) -> u8 {
             sink,
         ),
         Command::Skill { install } => skill(install.as_deref(), sink),
+        Command::Schema { name } => {
+            print_text(name.text());
+            OK
+        }
+        Command::Prune { dir, force } => prune(&dir, force, sink),
     }
 }
 
@@ -280,8 +288,14 @@ fn render_reported(path: &Path, options: &RenderOptions, sink: &Sink, index: Opt
     let start = Instant::now();
     match render_once(path, options, sink) {
         Rendered::Done(report) => {
-            let manifest = options.output_path.join("manifest.json");
-            sink.render_completed(path, &report, &manifest, start.elapsed(), index);
+            let manifest = options.output_path.join(manifest::FILE_NAME);
+            let elapsed = start.elapsed();
+            if let Some(why) = &report.clean_skipped {
+                sink.clean_skipped(&manifest, why);
+            }
+            sink.removal(&report.removed, &report.remove_failures);
+            let removed = options.clean.then_some(report.removed.len());
+            sink.render_completed(path, &report, removed, &manifest, elapsed, index);
             OK
         }
         Rendered::Failed { code, problems } => {
@@ -448,13 +462,52 @@ fn import(options: &ImportOptions, sink: &Sink) -> u8 {
     }
 }
 
+/// Writes `text` to standard output exactly. A reader that went away is not
+/// an error, as for standard error.
+fn print_text(text: &str) {
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(text.as_bytes());
+    let _ = out.flush();
+}
+
+/// Deletes the images under `dir` that its manifest does not list, asking
+/// first unless `force`.
+fn prune(dir: &Path, force: bool, sink: &Sink) -> u8 {
+    let stale = match cleanup::stale_images(dir) {
+        Ok(stale) => stale,
+        Err(e) => {
+            sink.prune_error(dir, &e);
+            return match e {
+                PruneError::Unreadable { .. } => USAGE,
+                PruneError::NoManifest | PruneError::InvalidManifest { .. } => INVALID,
+            };
+        }
+    };
+    if !force && !stale.is_empty() {
+        if let Some(why) = prune::cannot_ask(sink.format() == LogFormat::Json) {
+            sink.prune_needs_force(dir, why);
+            return USAGE;
+        }
+        let files: Vec<PathBuf> = stale.iter().map(|p| dir.join(p)).collect();
+        if !prune::confirm(
+            &files,
+            &mut std::io::stdin().lock(),
+            &mut std::io::stderr().lock(),
+        ) {
+            sink.prune_declined(dir);
+            return OK;
+        }
+    }
+    let removal = cleanup::remove(dir, stale);
+    sink.removal(&removal.removed, &removal.failures);
+    sink.prune_completed(dir, &removal);
+    OK
+}
+
 /// Prints `SKILL.md`, or installs the skill into `install`.
 fn skill(install: Option<&Path>, sink: &Sink) -> u8 {
     let Some(dir) = install else {
-        // A reader that went away is not an error, as for standard error.
-        let mut out = std::io::stdout().lock();
-        let _ = out.write_all(skill::skill_md().as_bytes());
-        let _ = out.flush();
+        print_text(&skill::skill_md());
         return OK;
     };
     match skill::install(dir) {

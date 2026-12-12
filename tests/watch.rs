@@ -27,12 +27,22 @@ impl Watch {
 
     /// Starts `watch` with `extra` options.
     fn start_with(extra: &[&str]) -> Watch {
+        Watch::start_over(None, extra)
+    }
+
+    /// Starts `watch` with `extra` options, over an output directory that
+    /// already has `manifest` as its manifest.
+    fn start_over(manifest: Option<&str>, extra: &[&str]) -> Watch {
         let dir = tempfile::tempdir().unwrap();
         std::fs::copy(
             common::fixture("valid/watch.json"),
             dir.path().join("watch.json"),
         )
         .unwrap();
+        if let Some(manifest) = manifest {
+            std::fs::create_dir(dir.path().join("out")).unwrap();
+            std::fs::write(dir.path().join("out/manifest.json"), manifest).unwrap();
+        }
         let log = std::fs::File::create(dir.path().join("watch.log")).unwrap();
         let child = Command::new(env!("CARGO_BIN_EXE_pixel-perfect"))
             .args(["watch", "watch.json", "-o", "out"])
@@ -352,4 +362,68 @@ fn json_log_of_a_watch_session() {
         lines[5]["extendedData"],
         serde_json::json!({ "exitCode": 0, "errors": 1, "warnings": 0 })
     );
+}
+
+/// The fixture with sprite `hero` called `id`.
+fn renamed(id: &str) -> String {
+    worksheet(["rg", "gr"]).replace("\"hero\"", &format!("\"{id}\""))
+}
+
+#[test]
+fn clean_removes_the_file_of_a_renamed_sprite() {
+    let watch = Watch::start_with(&["--clean"]);
+    let (hero, knight) = (
+        watch.path("out/sprites/hero.png"),
+        watch.path("out/sprites/knight.png"),
+    );
+    watch.save("{");
+    watch.wait_for_renders(2);
+    assert!(hero.is_file(), "a failed render cleans nothing");
+    watch.save(&renamed("knight"));
+    wait_until(|| knight.is_file(), || watch.log());
+    watch.wait_for_renders(3);
+    assert!(!hero.exists());
+    let log = watch.log().replace('\\', "/");
+    assert!(log.contains("removed out/sprites/hero.png\n"), "{log}");
+    assert!(
+        log.contains("[3] rendered: 2 written, 1 unchanged, 1 removed, "),
+        "{log}"
+    );
+}
+
+#[test]
+fn an_invalid_manifest_at_start_is_reported_once() {
+    let watch = Watch::start_over(Some("not json"), &["--clean", "--log-format", "json"]);
+    watch.save(&renamed("knight"));
+    let hero = watch.path("out/sprites/hero.png");
+    wait_until(|| !hero.exists(), || watch.log());
+    watch.wait_for_renders(2);
+    let lines = common::log_lines(watch.log().as_bytes(), false);
+    assert_eq!(
+        common::log_codes(&lines),
+        [
+            "PP-000001",
+            "PP-00003C",
+            "PP-000020",
+            "PP-00003A",
+            "PP-000020"
+        ],
+        "{}",
+        watch.log()
+    );
+}
+
+#[test]
+fn deleting_the_selected_sprite_fails_the_render_only() {
+    let mut watch = Watch::start_with(&["--id", "/sprites/hero"]);
+    assert!(!watch.path("out/sprites/coin.png").exists());
+    watch.save(&renamed("knight"));
+    watch.wait_for_renders(2);
+    let log = watch.log();
+    assert!(log.contains("[2] failed: 1 diagnostic"), "{log}");
+    assert!(log.contains("/sprites/hero"), "{log}");
+    assert!(watch.running());
+    watch.save(&worksheet(["gg", "rr"]));
+    watch.wait_for_renders(3);
+    assert!(watch.log().contains("[3] rendered:"), "{}", watch.log());
 }
