@@ -8,5 +8,8 @@ They are not features of pixel-perfect. They are provided as is, with no
 guarantee of support: they may change or be removed at any time. Use them as a
 starting point for your own tools.
 
+- [`atlas-packer`](atlas-packer/README.md) (Python): packs the images of a render
+  into a texture atlas, described in TexturePacker's JSON format.
+
 The tools used to develop pixel-perfect itself are in
 [`dev-tools/`](../dev-tools/).
