@@ -1,0 +1,12 @@
+; A project to try the plugin in: see README.md.
+
+config_version=5
+
+[application]
+
+config/name="pixel-perfect godot-importer"
+config/features=PackedStringArray("4.0")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/pixel_perfect/plugin.cfg")

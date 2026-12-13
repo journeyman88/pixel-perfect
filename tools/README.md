@@ -10,6 +10,8 @@ starting point for your own tools.
 
 - [`atlas-packer`](atlas-packer/README.md) (Python): packs the images of a render
   into a texture atlas, described in TexturePacker's JSON format.
+- [`godot-importer`](godot-importer/README.md) (GDScript): a Godot 4 plugin that
+  turns a render into sprite frames and scenes.
 
 The tools used to develop pixel-perfect itself are in
 [`dev-tools/`](../dev-tools/).
