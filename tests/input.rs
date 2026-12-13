@@ -9,7 +9,7 @@ use std::path::Path;
 
 use common::fixture;
 use pixel_perfect::input::{self, Format};
-use pixel_perfect::{LoadError, Location};
+use pixel_perfect::{Code, LoadError, Location};
 
 fn read(relative: &str) -> String {
     std::fs::read_to_string(fixture(relative)).unwrap()
@@ -114,4 +114,110 @@ fn malformed_yaml_and_toml_report_their_line() {
 fn missing_file_is_an_io_error() {
     let err = pixel_perfect::load_file(&fixture("valid/does-not-exist.json")).unwrap_err();
     assert!(matches!(err, LoadError::Io { .. }));
+}
+
+/// The code and the pointer of every error of `text`, none if it parses.
+fn pointers(text: &str, format: Format) -> Vec<(Code, String)> {
+    let errors = input::parse(text, format).err().unwrap_or_default();
+    errors
+        .into_iter()
+        .map(|d| match d.location {
+            Location::Pointer(p) => (d.code, p),
+            other => panic!("expected a pointer, got {other:?}"),
+        })
+        .collect()
+}
+
+fn duplicates(pointers: &[&str]) -> Vec<(Code, String)> {
+    pointers
+        .iter()
+        .map(|p| (Code::ConversionDuplicateKey, (*p).to_owned()))
+        .collect()
+}
+
+#[test]
+fn repeated_json_collection_is_rejected() {
+    let err = pixel_perfect::load_file(&fixture("codes/PP-000044.json")).unwrap_err();
+    let [d] = err.diagnostics() else {
+        panic!("expected one error, got {:?}", err.diagnostics());
+    };
+    assert_eq!(d.code, Code::ConversionDuplicateKey);
+    assert_eq!(d.location, Location::Pointer("/sprites".into()));
+    assert_eq!(
+        d.message,
+        r#"key "sprites" is defined more than once in this object"#
+    );
+}
+
+#[test]
+fn every_repeated_json_key_is_reported_once_per_object() {
+    for (text, expected) in [
+        // In a nested object.
+        (
+            r#"{"sprites": [{"_palette": "p"}, {"_palette": "p", "_palette": "q"}]}"#,
+            duplicates(&["/sprites/1/_palette"]),
+        ),
+        // Several keys.
+        (
+            r#"{"palettes": [{"id": "p", "id": "q"}], "sprites": [{"lines": [], "lines": []}]}"#,
+            duplicates(&["/palettes/0/id", "/sprites/0/lines"]),
+        ),
+        // Three times.
+        (r#"{"a": 1, "a": 2, "a": 3}"#, duplicates(&["/a"])),
+        // Written with an escape.
+        (r#"{"id": 1, "\u0069d": 2}"#, duplicates(&["/id"])),
+        // Inside a value that is itself dropped.
+        (
+            r#"{"a": {"b": 1, "b": 2}, "a": null}"#,
+            duplicates(&["/a/b", "/a"]),
+        ),
+        // Characters special in a JSON Pointer.
+        (r#"{"x/y~": 1, "x/y~": 2}"#, duplicates(&["/x~1y~0"])),
+        // The same key in different objects, and every kind of value.
+        (
+            r#"{"id": "x", "sprites": [{"id": -1}, {"id": 1.5, "c": {"id": true}}]}"#,
+            duplicates(&[]),
+        ),
+    ] {
+        assert_eq!(pointers(text, Format::Json), expected, "{text}");
+    }
+}
+
+#[test]
+fn json_syntax_error_hides_repeated_keys() {
+    let errors = input::parse(r#"{"a": 1, "a": 2, }"#, Format::Json).unwrap_err();
+    let codes: Vec<Code> = errors.iter().map(|d| d.code).collect();
+    assert_eq!(codes, [Code::SyntaxJson]);
+}
+
+#[test]
+fn yaml_keys_equal_after_conversion_are_rejected() {
+    let text = r#"
+sprites:
+  - id: a
+  - overrideLines:
+      0: r
+      "0": g
+      1: r
+"#;
+    assert_eq!(
+        pointers(text, Format::Yaml),
+        duplicates(&["/sprites/1/overrideLines/0"])
+    );
+}
+
+#[test]
+fn keys_repeated_as_written_are_yaml_and_toml_syntax_errors() {
+    for (text, format, code) in [
+        ("{a: 1, b: 2, a: 3}", Format::Yaml, Code::SyntaxYaml),
+        ("t = {a = 1, b = 2, a = 3}", Format::Toml, Code::SyntaxToml),
+    ] {
+        let errors = input::parse(text, format).unwrap_err();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].code, code);
+        assert!(
+            matches!(errors[0].location, Location::LineColumn { .. }),
+            "{errors:?}"
+        );
+    }
 }

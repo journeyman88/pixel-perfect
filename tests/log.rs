@@ -203,6 +203,19 @@ fn syntax_error_position() {
 }
 
 #[test]
+fn repeated_key_position() {
+    let file = codes("PP-000044.json");
+    let (code, lines, _) = run_json([OsStr::new("validate"), file.as_os_str()]);
+    assert_eq!(code, 1);
+    let line = find(&lines, "PP-000044");
+    assert_eq!(line["level"], "error");
+    assert_eq!(
+        line["position"],
+        json!({ "file": file.to_string_lossy(), "pointer": "/sprites" })
+    );
+}
+
+#[test]
 fn root_pointer_is_empty() {
     let (_, lines, _) = run_json([OsStr::new("validate"), codes("PP-00000A.yaml").as_os_str()]);
     let root = lines

@@ -20,7 +20,8 @@ and may change between versions; `message` may be reworded at any time.
 - Syntax errors give `line` and `column` (1-based) in the file instead.
 - The pointer names the field to fix in most cases, but not always: for a
   missing field it names the object that lacks it; for a duplicate it names
-  the second occurrence.
+  the second occurrence. For a repeated key (`PP-000044`) it names the key,
+  which the object contains more than once.
 
 ## Stages
 
@@ -36,12 +37,13 @@ before running again: all the errors of a stage are reported together.
 | Code | Name | Usual cause | Fix |
 |---|---|---|---|
 | `PP-000003` | `syntax/json` | Trailing comma, missing comma or quote, a comment. | Fix the JSON at `line`:`column`. JSON allows no comments and no trailing commas. |
-| `PP-000004` | `syntax/yaml` | Bad indentation, a tab, an unquoted value with `: ` or ` #`. | Fix the YAML at `line`:`column`. Indent with spaces; quote rows of `lines`. |
+| `PP-000004` | `syntax/yaml` | Bad indentation, a tab, a key defined twice, an unquoted value with `: ` or ` #`. | Fix the YAML at `line`:`column`. Indent with spaces; quote rows of `lines`. |
 | `PP-000005` | `syntax/toml` | An unquoted string, a key defined twice, a wrong table header. | Fix the TOML at `line`:`column`. Lists are arrays of tables, `[[sprites]]`. |
 | `PP-000006` | `conversion/key` | A YAML mapping key that is a list, a map, a float or a boolean. | Use string keys. `overrideLines` keys are row indices such as `"3"`. |
 | `PP-000007` | `conversion/tag` | A YAML tag such as `!foo`. | Remove the tag. |
 | `PP-000008` | `conversion/date-time` | A TOML date or time value, such as an unquoted `1979-05-27`. | Quote it, or remove it: worksheets have no dates. |
 | `PP-000009` | `conversion/number` | An infinite or NaN number (`.inf`, `.nan`, `inf`, `nan`). | Use a finite number. |
+| `PP-000044` | `conversion/duplicate-key` | A key defined more than once in one JSON object, such as two `sprites` lists; or, in YAML, both `0` and `"0"` in `overrideLines`. | Merge the values under one key, or remove the one not meant. Search the object at `pointer` for every occurrence. |
 | `PP-00000A` | `schema/violation` | The data does not match the schema; `extendedData.keyword` says how. `required`: a field is missing. `unevaluatedProperties`: an unknown or misplaced field, often a typo (`palette` for `_palette`) or `lines` in a derived sprite. `type`, `enum`, `pattern`, `minimum`, `maximum`: a wrong value (`fps` over 100, alpha over 1, a `char` of two characters, `.` or `=` as `char`, an `exports` pointer to an unknown list). `oneOf`: an element or layer with both or neither of its two references. | Compare the object at `pointer` with [worksheet format](worksheet-format.md) and the `message`. |
 | `PP-00000B` | `model/mismatch` | A bug in pixel-perfect: the worksheet passed the schema but cannot be loaded. | Not fixable in the worksheet. Report it with the worksheet. |
 | `PP-00000C` | `id/duplicate` | Two resources of one list, two elements of a panel, or two layers of a scene share an `id`. | Rename one, and update the references to it. |
