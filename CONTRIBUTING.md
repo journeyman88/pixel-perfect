@@ -39,9 +39,10 @@ Every pull request to `main` runs
 cargo check --all-targets --locked          # with the minimum Rust version, rust-version in Cargo.toml
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked                         # debug build, on Linux
 cargo test --release --locked               # on Linux, macOS and Windows
 ```
 
 Output must be byte-identical on every system: the golden files are checked
-on all three. Some tests run only in debug builds (those that trigger a
-panic on purpose), so run `cargo test` without `--release` too.
+on all three. Some tests run only in debug builds (such as those that trigger
+a panic on purpose), so run `cargo test` both with and without `--release`.
