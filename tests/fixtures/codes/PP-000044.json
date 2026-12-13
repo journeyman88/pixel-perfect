@@ -1,0 +1,5 @@
+{
+  "palettes": [{ "id": "p", "colors": [{ "char": "r", "rgba": [255, 0, 0] }] }],
+  "sprites": [{ "id": "one", "_palette": "p", "lines": ["r"] }],
+  "sprites": [{ "id": "two", "_palette": "p", "lines": ["r"] }]
+}

@@ -160,6 +160,20 @@ fn render_usage_errors() {
 }
 
 #[test]
+fn render_repeated_key_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("out");
+    cli()
+        .arg("render")
+        .arg(fixture("codes/PP-000044.json"))
+        .arg("-o")
+        .arg(&out)
+        .assert()
+        .code(1);
+    assert!(!out.exists());
+}
+
+#[test]
 fn render_invalid_worksheet_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("out");
