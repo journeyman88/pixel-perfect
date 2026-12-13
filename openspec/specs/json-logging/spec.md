@@ -259,6 +259,7 @@ The codes SHALL be:
 | `PP-000041` | `prune` | `declined` | info | The user did not confirm `prune`; nothing is deleted. |
 | `PP-000042` | `prune` | `completed` | info | `prune` finished (see the prune-command capability). `extendedData`: `removed`, `failed`. |
 | `PP-000043` | `prune` | `confirmation-required` | error | `prune` has files to delete but cannot ask (no terminal, or `--log-format json`) and `--force` is not given. |
+| `PP-000044` | `conversion` | `duplicate-key` | error | A key defined more than once in one JSON object, or two keys of a YAML mapping that become the same string. |
 | `PP-FFFFFF` | `internal` | `panic` | error | The engine panicked: a bug, not a problem of the input (see "Panics"). |
 
 Every message the CLI writes SHALL have exactly one code from this table, or
@@ -292,6 +293,10 @@ the table gives.
 #### Scenario: Removal failure is a warning
 - **WHEN** `--clean` cannot delete one file
 - **THEN** its `PP-00003D` message has `level` `warn`, `run/end` counts it in `warnings`, and the exit code is 0
+
+#### Scenario: Repeated key
+- **WHEN** `pixel-perfect validate hero.json --log-format json` runs on a worksheet with two `sprites` lists
+- **THEN** a message has `level` `error`, `code` `PP-000044` and `position` `{"file":"hero.json","pointer":"/sprites"}`
 
 ### Requirement: Panics
 With `--log-format json`, a panic SHALL be reported as one message with
