@@ -66,6 +66,7 @@ const CASES: &[(&str, Check)] = &[
     ),
     ("PP-000024.yaml", Check::Render(defaults)),
     ("PP-000025.yaml", Check::Render(defaults)),
+    ("PP-000044.json", Check::Load),
 ];
 
 fn code_of(file: &str) -> Code {

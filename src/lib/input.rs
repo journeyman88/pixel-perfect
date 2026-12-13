@@ -3,8 +3,11 @@
 
 //! Reading JSON, YAML and TOML worksheets into the JSON data model.
 
+use std::collections::HashSet;
+use std::fmt;
 use std::path::Path;
 
+use serde::de::{DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value};
 
 use crate::error::{Code, Diagnostic, Location};
@@ -44,7 +47,7 @@ pub fn parse(text: &str, format: Format) -> Result<Value, Vec<Diagnostic>> {
 }
 
 fn parse_json(text: &str) -> Result<Value, Vec<Diagnostic>> {
-    serde_json::from_str(text).map_err(|e| {
+    let value = serde_json::from_str(text).map_err(|e| {
         let location = if e.line() > 0 {
             Location::LineColumn {
                 line: e.line(),
@@ -58,7 +61,107 @@ fn parse_json(text: &str) -> Result<Value, Vec<Diagnostic>> {
             location,
             format!("invalid JSON: {e}"),
         )]
-    })
+    })?;
+    // `serde_json` keeps the last value of a repeated key and drops the others,
+    // so the text is read again, looking only at the keys.
+    let mut errors = Vec::new();
+    RepeatedKeys {
+        path: &mut String::new(),
+        errors: &mut errors,
+    }
+    .deserialize(&mut serde_json::Deserializer::from_str(text))
+    .expect("the same text has just been parsed");
+    if errors.is_empty() {
+        Ok(value)
+    } else {
+        Err(errors)
+    }
+}
+
+/// Reads any JSON value without building it, and records an error for every
+/// key that an object defines more than once.
+struct RepeatedKeys<'a> {
+    /// JSON Pointer of the value being read.
+    path: &'a mut String,
+    errors: &'a mut Vec<Diagnostic>,
+}
+
+impl<'de> DeserializeSeed<'de> for RepeatedKeys<'_> {
+    type Value = ();
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for RepeatedKeys<'_> {
+    type Value = ();
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a JSON value")
+    }
+
+    fn visit_unit<E>(self) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_bool<E>(self, _: bool) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_i64<E>(self, _: i64) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_u64<E>(self, _: u64) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_f64<E>(self, _: f64) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_str<E>(self, _: &str) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<(), A::Error> {
+        let RepeatedKeys { path, errors } = self;
+        let mut index = 0;
+        while with_segment(path, &index.to_string(), |path| {
+            items.next_element_seed(RepeatedKeys { path, errors })
+        })?
+        .is_some()
+        {
+            index += 1;
+        }
+        Ok(())
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut members: A) -> Result<(), A::Error> {
+        let RepeatedKeys { path, errors } = self;
+        let mut seen = HashSet::new();
+        let mut reported = HashSet::new();
+        while let Some(key) = members.next_key::<String>()? {
+            with_segment(path, &key, |path| {
+                if seen.contains(&key) && reported.insert(key.clone()) {
+                    errors.push(duplicate_key(path, &key));
+                }
+                members.next_value_seed(RepeatedKeys { path, errors })
+            })?;
+            seen.insert(key);
+        }
+        Ok(())
+    }
+}
+
+/// The error for `key`, at `path`, defined more than once in its object.
+fn duplicate_key(path: &str, key: &str) -> Diagnostic {
+    Diagnostic::at(
+        Code::ConversionDuplicateKey,
+        path,
+        format!("key {key:?} is defined more than once in this object"),
+    )
 }
 
 fn parse_yaml(text: &str) -> Result<Value, Vec<Diagnostic>> {
@@ -127,7 +230,14 @@ fn yaml_to_json(
                         continue;
                     }
                 };
-                let converted = with_segment(path, &key, |p| yaml_to_json(item, p, errors));
+                let converted = with_segment(path, &key, |p| {
+                    // The parser rejects equal keys, but an integer and a
+                    // string can become equal here.
+                    if object.contains_key(&key) {
+                        errors.push(duplicate_key(p, &key));
+                    }
+                    yaml_to_json(item, p, errors)
+                });
                 object.insert(key, converted);
             }
             Value::Object(object)

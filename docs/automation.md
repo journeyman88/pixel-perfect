@@ -242,6 +242,7 @@ is still reported, and the command carries on as it would without
 | `PP-000041` | `prune` | `declined` | info | `prune` was not confirmed, so nothing is deleted. |
 | `PP-000042` | `prune` | `completed` | info | `prune` finished (see [Cleanup messages](#cleanup-messages)). |
 | `PP-000043` | `prune` | `confirmation-required` | error | `prune` has files to delete but cannot ask, and `--force` is not given. |
+| `PP-000044` | `conversion` | `duplicate-key` | error | A key defined more than once in one JSON object, or two keys of a YAML mapping that become the same string. |
 | `PP-FFFFFF` | `internal` | `panic` | error | The engine panicked: a bug, not a problem of the input (see [Panics](#panics)). |
 
 ## Reading the manifest

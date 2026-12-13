@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use common::fixture;
 use images::{PngSpec, rgba_png, rgba_png_scaled, write_png};
+use pixel_perfect::Code;
 use pixel_perfect::edit::{self, Addition, Node};
 use pixel_perfect::import::{self, ImportError, ImportOptions, image};
 use pixel_perfect::input::{self, Format};
@@ -824,6 +825,20 @@ fn invalid_original_is_reported_like_validate() {
 }
 
 #[test]
+fn original_with_a_repeated_key_is_rejected_unchanged() {
+    let case = Case::from_fixture(&fixture("codes/PP-000044.json"), &rgba_png(&small()));
+    let before = case.text();
+    match import::run(&case.options("coin")) {
+        Err(ImportError::InvalidWorksheet { diagnostics }) => {
+            let codes: Vec<Code> = diagnostics.iter().map(|d| d.code).collect();
+            assert_eq!(codes, [Code::ConversionDuplicateKey]);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(case.text(), before);
+}
+
+#[test]
 fn wrong_insertion_is_caught_by_the_model_check() {
     fn sloppy(text: &str, format: Format, adds: &[Addition]) -> Result<String, edit::EditError> {
         // Adds a description nobody asked for: valid, but a different model.
@@ -917,7 +932,6 @@ fn problem(case: &Case, options: &ImportOptions) -> import::Problem {
 
 #[test]
 fn rejections_report_code_file_and_pointer() {
-    use pixel_perfect::Code;
     let readme = fixture("valid/readme-example.yaml");
     let case = Case::from_fixture(&readme, &rgba_png(&small()));
     let ws = Some(case.ws.clone());

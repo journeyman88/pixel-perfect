@@ -167,6 +167,7 @@ codes! {
     PruneDeclined = ("PP-000041", "prune", "declined", Info),
     PruneCompleted = ("PP-000042", "prune", "completed", Info),
     PruneConfirmationRequired = ("PP-000043", "prune", "confirmation-required", Error),
+    ConversionDuplicateKey = ("PP-000044", "conversion", "duplicate-key", Error),
     InternalPanic = ("PP-FFFFFF", "internal", "panic", Error),
 }
 
