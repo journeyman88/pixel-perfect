@@ -10,7 +10,7 @@ pixel-perfect follows the "do one thing and do it well" philosophy: it
 renders. Packing the images into atlases or sprite sheets and importing them
 into a game engine are left to third-party tools. Every render writes a
 `manifest.json` describing its output so that those tools can pick it up
-reliably.
+reliably. (see [`tools/`](tools/) for examples).
 
 > **Status:** early stage. Worksheets can be loaded and validated; sprites and
 > static panels and scenes render to PNG, and animations (flipbooks, timelines,
