@@ -30,7 +30,7 @@ for f in UnicodeData.txt EastAsianWidth.txt DerivedCoreProperties.txt \
   curl -sSfLO https://www.unicode.org/Public/$V/ucd/$f
 done
 cd -   # back to the repository root
-cargo run --release --manifest-path tools/gen-alphabet/Cargo.toml -- \
+cargo run --release --manifest-path dev-tools/gen-alphabet/Cargo.toml -- \
   /tmp/ucd-$V $V > src/lib/import/alphabet/table.rs
 ```
 
