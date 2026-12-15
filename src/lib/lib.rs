@@ -9,7 +9,8 @@
 //! inheritance (via [`resolve`]).
 //!
 //! Output pipeline: [`render`] rasterizes resources into [`raster::Image`]s
-//! (composing panels and scenes with [`compose`]),
+//! (composing panels and scenes with [`render::compose`], animating with
+//! [`render::animate`]),
 //! [`codec`] turns final images into files of each output format, and
 //! [`export`] plans file names, writes the files and the manifest.
 //!
@@ -32,10 +33,8 @@
 //! tool) or is offered on its own with a designed API; until then this
 //! layout keeps that step a move of `src/lib/`.
 
-pub mod animate;
 pub mod cleanup;
 pub mod codec;
-pub mod compose;
 pub mod edit;
 pub mod error;
 pub mod export;

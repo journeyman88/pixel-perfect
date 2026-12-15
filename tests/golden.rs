@@ -328,7 +328,7 @@ fn golden_manifests_match_the_schema() {
 /// specification defines, gives exactly the rendered frames of its resource.
 #[test]
 fn golden_apngs_decode_to_the_rendered_frames() {
-    use pixel_perfect::animate::Animation;
+    use pixel_perfect::render::animate::Animation;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
     let mut checked = 0;
     for (name, fixture) in [

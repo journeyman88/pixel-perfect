@@ -302,8 +302,8 @@ fn translucent_change_is_never_masked() {
 
 #[test]
 fn fixture_animations_round_trip() {
-    use pixel_perfect::animate::{self, Animation};
     use pixel_perfect::model::Collection;
+    use pixel_perfect::render::animate::{self, Animation};
     for fixture in ["valid/animation.json", "valid/full.json"] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures")

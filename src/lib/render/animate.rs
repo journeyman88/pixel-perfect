@@ -13,13 +13,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rayon::prelude::*;
 
-use crate::compose::{self, Placed, find_panel, find_scene, is_animated_panel};
 use crate::model::{
     Action, Collection, Element, ElementSource, Flipbook, Layer, Panel, Scene, Sequence, Timeline,
     Transform, Transition,
 };
 use crate::raster::{self, Image};
 use crate::render;
+use crate::render::compose::{self, Placed, find_panel, find_scene, is_animated_panel};
 use crate::semantic::ResolvedWorksheet;
 use crate::time::{self, Exceeded, Periodic};
 

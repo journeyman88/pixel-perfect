@@ -13,13 +13,13 @@ use std::path::{Path, PathBuf};
 use blake2::{Blake2b, Digest, digest::consts::U8};
 use rayon::prelude::*;
 
-use crate::animate::{self, Animation, MAX_FRAMES};
 use crate::cleanup::{self, Removal, RemoveFailure};
 use crate::codec::EncodeError;
 use crate::error::{Code, Diagnostic, Location};
 use crate::manifest::{self, Problem};
 use crate::model::{Collection, ElementSource, Panel, Transform, Transition, split_pointer};
 use crate::raster::{self, Image};
+use crate::render::animate::{self, Animation, MAX_FRAMES};
 use crate::semantic::ResolvedWorksheet;
 use crate::{render, time};
 

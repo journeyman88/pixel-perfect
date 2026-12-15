@@ -382,7 +382,7 @@ fn rendered_apng_round_trip_with_scale() {
     let bytes = std::fs::read(dir.path().join("scenes/night.png")).unwrap();
     let (decoded, _) = images::decode_apng(&bytes);
     let animation =
-        pixel_perfect::animate::Animation::new(&ws, Collection::Scenes, "night").unwrap();
+        pixel_perfect::render::animate::Animation::new(&ws, Collection::Scenes, "night").unwrap();
     let expected = animation.frames();
     assert_eq!(decoded.len(), expected.len());
     for (frame, (image, ticks)) in decoded.iter().zip(&expected) {
@@ -850,7 +850,7 @@ fn rendered_animated_webp_round_trip_with_scale() {
     let bytes = std::fs::read(dir.path().join("scenes/night.webp")).unwrap();
     let decoded = images::decode_webp_frames(&bytes);
     let animation =
-        pixel_perfect::animate::Animation::new(&ws, Collection::Scenes, "night").unwrap();
+        pixel_perfect::render::animate::Animation::new(&ws, Collection::Scenes, "night").unwrap();
     let expected = animation.ms_frames();
     assert_eq!(decoded.len(), expected.len());
     for ((pixels, ms), (image, expected_ms)) in decoded.iter().zip(&expected) {
@@ -1305,9 +1305,10 @@ fn single_png_frames_are_still_images_of_the_animation() {
         ..single_frames(dir.path())
     };
     let (_, manifest) = export::render(&ws, &opts).unwrap();
-    let expected = pixel_perfect::animate::Animation::new(&ws, Collection::Flipbooks, "spin")
-        .unwrap()
-        .exact_frames();
+    let expected =
+        pixel_perfect::render::animate::Animation::new(&ws, Collection::Flipbooks, "spin")
+            .unwrap()
+            .exact_frames();
     let frames = manifest
         .entry("/flipbooks/spin")
         .unwrap()
@@ -1353,9 +1354,10 @@ fn single_webp_frames_are_still_images_of_the_animation() {
         ..webp_options(dir.path())
     };
     let (_, manifest) = export::render(&ws, &opts).unwrap();
-    let expected = pixel_perfect::animate::Animation::new(&ws, Collection::Flipbooks, "spin")
-        .unwrap()
-        .exact_frames();
+    let expected =
+        pixel_perfect::render::animate::Animation::new(&ws, Collection::Flipbooks, "spin")
+            .unwrap()
+            .exact_frames();
     let frames = manifest
         .entry("/flipbooks/spin")
         .unwrap()

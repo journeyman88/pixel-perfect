@@ -10,11 +10,11 @@
 use image_webp::{ColorType, EncoderParams, WebPEncoder};
 use rayon::prelude::*;
 
-use crate::animate::{Animation, MAX_FRAMES};
 use crate::codec::delta::{self, Rect};
 use crate::codec::{AnimationEncoder, EncodeError, ImageEncoder, SharedEncoder};
 use crate::error::Code;
 use crate::raster::Image;
+use crate::render::animate::{Animation, MAX_FRAMES};
 
 /// Largest width or height a `VP8L` bitstream can store (14 bits).
 pub const MAX_SIDE: u32 = 16384;

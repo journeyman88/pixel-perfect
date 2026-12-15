@@ -11,12 +11,12 @@ use foldhash::fast::FixedState;
 use png::{BitDepth, ColorType, Transformations};
 use rayon::prelude::*;
 
-use crate::animate::Animation;
 use crate::codec::delta::{self, Rect};
 use crate::codec::{AnimationEncoder, EncodeError, ImageDecoder, ImageEncoder, SharedEncoder};
 use crate::error::Code;
 use crate::model::Rgba;
 use crate::raster::{Image, TRANSPARENT};
+use crate::render::animate::Animation;
 use crate::time;
 
 /// PNG, and APNG for animations.
