@@ -20,11 +20,13 @@ use crate::common::error::{Code, Diagnostic, Location};
 use crate::common::frames::{FrameSequence, parallel_batch};
 use crate::common::math::reduced;
 use crate::manifest::{self, Problem};
-use crate::model::{Collection, ElementSource, Panel, Transform, Transition, split_pointer};
 use crate::render;
 use crate::render::animate::{self, Animation};
 use crate::render::transform;
-use crate::semantic::ResolvedWorksheet;
+use crate::worksheet::model::{
+    Collection, ElementSource, Panel, Transform, Transition, split_pointer,
+};
+use crate::worksheet::semantic::ResolvedWorksheet;
 
 pub use crate::codec::OutputFormat;
 pub use crate::manifest::{

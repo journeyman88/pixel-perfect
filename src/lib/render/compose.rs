@@ -5,10 +5,10 @@
 //! static panels and scenes.
 
 use crate::common::{Image, Rgba, TRANSPARENT};
-use crate::model::{ElementSource, Panel, Scene};
 use crate::render;
 use crate::render::transform;
-use crate::semantic::ResolvedWorksheet;
+use crate::worksheet::model::{ElementSource, Panel, Scene};
+use crate::worksheet::semantic::ResolvedWorksheet;
 
 /// `n / d` rounded half up: `floor((2n + d) / 2d)`.
 fn round(n: u32, d: u32) -> u32 {

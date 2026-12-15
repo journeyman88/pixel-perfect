@@ -6,7 +6,7 @@
 //!
 //! Pipeline: validate the original worksheet; decode the PNG
 //! ([`crate::codec::decode`]) and downscale it ([`image`]); build the palette and lines ([`entries`]); insert them
-//! ([`crate::edit`]); verify the result four ways; then write it atomically.
+//! ([`crate::worksheet::edit`]); verify the result four ways; then write it atomically.
 //! Nothing touches the disk before every check has passed.
 
 pub mod alphabet;
@@ -19,9 +19,10 @@ use std::path::{Path, PathBuf};
 
 use crate::common::Image;
 use crate::common::error::{Code, Diagnostic, LoadError};
-use crate::edit::{self, Addition, EditError, Node};
-use crate::input::{self, Format};
-use crate::{load_str, render};
+use crate::render;
+use crate::worksheet::edit::{self, Addition, EditError, Node};
+use crate::worksheet::input::{self, Format};
+use crate::worksheet::load_str;
 
 /// Default `--max-colors`.
 pub const DEFAULT_MAX_COLORS: usize = 256;

@@ -7,10 +7,10 @@ use std::collections::{HashMap, HashSet};
 
 use crate::common::error::Code;
 use crate::common::{Image, Rgba, TRANSPARENT};
-use crate::edit::Node;
 use crate::import::alphabet;
-use crate::model::{Worksheet, alpha_to_u8};
-use crate::resolve;
+use crate::worksheet::edit::Node;
+use crate::worksheet::model::{Worksheet, alpha_to_u8};
+use crate::worksheet::resolve;
 
 /// Writes an 8-bit alpha as the decimal the engine converts back to it:
 /// `None` for 255 (omitted), otherwise the shortest, then smallest, decimal

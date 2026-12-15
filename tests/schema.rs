@@ -252,7 +252,7 @@ fn empty_or_non_string_description_is_rejected() {
 
 fn sequence_doc() -> serde_json::Value {
     let text = std::fs::read_to_string(common::fixture("valid/sequence.yaml")).unwrap();
-    pixel_perfect::input::parse(&text, pixel_perfect::Format::Yaml).unwrap()
+    pixel_perfect::worksheet::input::parse(&text, pixel_perfect::Format::Yaml).unwrap()
 }
 
 #[test]

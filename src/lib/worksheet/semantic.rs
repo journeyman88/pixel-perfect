@@ -6,11 +6,11 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::common::error::{Code, Diagnostic};
-use crate::model::{
+use crate::worksheet::model::{
     Collection, Element, ElementSource, Panel, Rotation, Sequence, Timeline, Transform, Transition,
     Worksheet, split_pointer,
 };
-use crate::resolve::{self, ResolvedPalette, ResolvedSprite};
+use crate::worksheet::resolve::{self, ResolvedPalette, ResolvedSprite};
 
 /// A worksheet that passed every check, with inheritance resolved.
 #[derive(Debug, Clone, PartialEq)]

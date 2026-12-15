@@ -7,7 +7,7 @@ mod common;
 
 use common::{descriptions, fixture, full, load, strip_descriptions};
 use pixel_perfect::common::Rgba;
-use pixel_perfect::model::{Transform, Transition, alpha_to_u8};
+use pixel_perfect::worksheet::model::{Transform, Transition, alpha_to_u8};
 
 #[test]
 fn every_valid_fixture_loads() {
@@ -138,7 +138,7 @@ fn transform_and_transition_descriptions_are_ignored() {
     strip_descriptions(&mut doc);
     let stripped = load(doc).model;
 
-    let transforms = |ws: &pixel_perfect::model::Worksheet| -> Vec<Vec<Transform>> {
+    let transforms = |ws: &pixel_perfect::worksheet::model::Worksheet| -> Vec<Vec<Transform>> {
         let frames = ws
             .flipbooks
             .iter()
@@ -151,7 +151,7 @@ fn transform_and_transition_descriptions_are_ignored() {
             .map(|e| e.transforms.clone());
         frames.chain(elements).collect()
     };
-    let transitions = |ws: &pixel_perfect::model::Worksheet| -> Vec<Transition> {
+    let transitions = |ws: &pixel_perfect::worksheet::model::Worksheet| -> Vec<Transition> {
         ws.timelines
             .iter()
             .flat_map(|t| t.transitions.clone())
@@ -166,9 +166,9 @@ fn transform_and_transition_descriptions_are_ignored() {
 #[test]
 fn sequence_fixture_loads_the_same_in_every_format() {
     use pixel_perfect::Format;
-    use pixel_perfect::model::Action;
+    use pixel_perfect::worksheet::model::Action;
     let yaml = std::fs::read_to_string(common::fixture("valid/sequence.yaml")).unwrap();
-    let value = pixel_perfect::input::parse(&yaml, Format::Yaml).unwrap();
+    let value = pixel_perfect::worksheet::input::parse(&yaml, Format::Yaml).unwrap();
     let json = serde_json::to_string_pretty(&value).unwrap();
     let toml = toml::to_string(&value).unwrap();
     let models: Vec<_> = [

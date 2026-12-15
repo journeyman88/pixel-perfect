@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::common::Rgba;
 use crate::common::error::{Code, Diagnostic};
-use crate::model::Worksheet;
+use crate::worksheet::model::Worksheet;
 
 /// The transparent pixel character.
 pub const TRANSPARENT: char = '.';

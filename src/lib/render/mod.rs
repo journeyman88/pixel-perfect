@@ -7,15 +7,15 @@
 //! panels and scenes, and [`animate`] renders animated resources frame by
 //! frame.
 
-use crate::model::Collection;
+use crate::worksheet::model::Collection;
 pub mod animate;
 pub mod compose;
 pub mod time;
 pub mod transform;
 
 use crate::common::{Image, TRANSPARENT};
-use crate::resolve;
-use crate::semantic::ResolvedWorksheet;
+use crate::worksheet::resolve;
+use crate::worksheet::semantic::ResolvedWorksheet;
 
 /// Rasterizes the sprite `id`: each character becomes its palette color and
 /// `.` becomes transparent.

@@ -27,7 +27,7 @@ fn render_to(
     let path = common::fixture(fixture);
     let text = std::fs::read_to_string(&path).unwrap();
     let input = pixel_perfect::Format::from_path(&path).unwrap();
-    let mut doc = pixel_perfect::input::parse(&text, input).unwrap();
+    let mut doc = pixel_perfect::worksheet::input::parse(&text, input).unwrap();
     doc.as_object_mut().unwrap().remove("exports");
     let ws = common::load(doc);
     let options = RenderOptions {
@@ -349,7 +349,7 @@ fn golden_apngs_decode_to_the_rendered_frames() {
                 continue;
             }
             let pointer = entry["id"].as_str().unwrap();
-            let (collection, id) = pixel_perfect::model::split_pointer(pointer).unwrap();
+            let (collection, id) = pixel_perfect::worksheet::model::split_pointer(pointer).unwrap();
             let bytes =
                 std::fs::read(root.join(name).join(entry["path"].as_str().unwrap())).unwrap();
             let (decoded, _) = images::decode_apng(&bytes);

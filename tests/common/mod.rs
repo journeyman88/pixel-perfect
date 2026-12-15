@@ -48,7 +48,7 @@ pub fn full() -> Value {
 /// The `valid/descriptions.yaml` fixture as a JSON value, ready to be mutated.
 pub fn descriptions() -> Value {
     let text = std::fs::read_to_string(fixture("valid/descriptions.yaml")).unwrap();
-    pixel_perfect::input::parse(&text, pixel_perfect::Format::Yaml).unwrap()
+    pixel_perfect::worksheet::input::parse(&text, pixel_perfect::Format::Yaml).unwrap()
 }
 
 /// Removes every `description` property, at any depth.

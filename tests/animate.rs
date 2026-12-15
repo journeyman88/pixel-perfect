@@ -12,9 +12,9 @@ use pixel_perfect::codec::{png, webp};
 use pixel_perfect::common::frames::{Exceeded, FrameSequence};
 use pixel_perfect::common::math::{gcd, lcm, reduced};
 use pixel_perfect::common::{Image, Rgba, TRANSPARENT};
-use pixel_perfect::model::{Axis, Collection, Rotation, Transform};
 use pixel_perfect::render::animate::{self, Animation, ElementState, round_away, timeline_state};
 use pixel_perfect::render::compose;
+use pixel_perfect::worksheet::model::{Axis, Collection, Rotation, Transform};
 use serde_json::{Value, json};
 
 // Worksheet builder: palette `p` maps `A`..`H` to opaque colors whose red

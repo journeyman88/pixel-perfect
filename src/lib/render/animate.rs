@@ -17,15 +17,15 @@ use rayon::prelude::*;
 use crate::common::Image;
 use crate::common::frames::{Exceeded, FrameSequence, parallel_batch};
 use crate::common::math;
-use crate::model::{
-    Action, Collection, Element, ElementSource, Flipbook, Layer, Panel, Scene, Sequence, Timeline,
-    Transform, Transition,
-};
 use crate::render;
 use crate::render::compose::{self, Placed, find_panel, find_scene, is_animated_panel};
 use crate::render::time::{self, Periodic};
 use crate::render::transform;
-use crate::semantic::ResolvedWorksheet;
+use crate::worksheet::model::{
+    Action, Collection, Element, ElementSource, Flipbook, Layer, Panel, Scene, Sequence, Timeline,
+    Transform, Transition,
+};
+use crate::worksheet::semantic::ResolvedWorksheet;
 
 /// True if the resource is rendered as an animation.
 pub fn is_animated(ws: &ResolvedWorksheet, collection: Collection, id: &str) -> bool {

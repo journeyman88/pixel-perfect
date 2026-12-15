@@ -18,7 +18,7 @@ use pixel_perfect::common::frames::FrameSequence;
 use pixel_perfect::common::{Rgba, TRANSPARENT};
 use pixel_perfect::export::{self, CleanSkipped, OutputFormat, RenderOptions};
 use pixel_perfect::manifest::{self, Problem};
-use pixel_perfect::model::Collection;
+use pixel_perfect::worksheet::model::Collection;
 use pixel_perfect::{Format, ResolvedWorksheet, render};
 use serde_json::{Value, json};
 
@@ -1056,7 +1056,7 @@ fn repeated_webp_render_is_byte_identical_without_metadata() {
 
 fn sequence_value() -> Value {
     let text = std::fs::read_to_string(common::fixture("valid/sequence.yaml")).unwrap();
-    pixel_perfect::input::parse(&text, Format::Yaml).unwrap()
+    pixel_perfect::worksheet::input::parse(&text, Format::Yaml).unwrap()
 }
 
 fn render_sequence(

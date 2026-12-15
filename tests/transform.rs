@@ -8,8 +8,8 @@ mod images;
 
 use images::{img, rows};
 use pixel_perfect::common::{Image, Rgba, TRANSPARENT};
-use pixel_perfect::model::{Axis, Rotation, Transform};
 use pixel_perfect::render::transform::{apply, apply_all};
+use pixel_perfect::worksheet::model::{Axis, Rotation, Transform};
 
 fn flip(axis: Axis) -> Transform {
     Transform::Flip { axis }

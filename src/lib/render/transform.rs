@@ -4,7 +4,7 @@
 //! The transform operations of sprites, panel elements and frames.
 
 use crate::common::Image;
-use crate::model::{Axis, Rotation, Transform};
+use crate::worksheet::model::{Axis, Rotation, Transform};
 
 /// Applies one transform. Bounds of `crop` are validated when the worksheet is
 /// loaded; an out-of-bounds crop here is a bug and panics.
