@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The pixel-perfect Authors
 
-//! Animation evaluation: flipbook playback, timeline state, the change ticks of
-//! an animated resource and its sequence of merged frames.
+//! Animation evaluation: flipbook playback, timeline state, and the change
+//! ticks and frames of an animated resource, given to the codecs as a
+//! [`FrameSequence`].
 //!
 //! Every animated resource is evaluated on its own clock `F` (see
 //! [`Animation::clock`]); a component with `fps` advances one frame-unit every
@@ -13,27 +14,16 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rayon::prelude::*;
 
-use crate::common::Image;
+use crate::common::{Exceeded, FrameSequence, Image, parallel_batch};
 use crate::model::{
     Action, Collection, Element, ElementSource, Flipbook, Layer, Panel, Scene, Sequence, Timeline,
     Transform, Transition,
 };
 use crate::render;
 use crate::render::compose::{self, Placed, find_panel, find_scene, is_animated_panel};
+use crate::render::time::{self, Periodic};
 use crate::render::transform;
 use crate::semantic::ResolvedWorksheet;
-use crate::time::{self, Exceeded, Periodic};
-
-/// Most frames an APNG can hold (`num_frames` is a 31-bit value).
-pub const MAX_FRAMES: usize = (1 << 31) - 1;
-
-/// How many frames are prepared in parallel before being consumed in order:
-/// one per worker thread. Working in batches keeps the extra memory to a few
-/// frames, instead of every frame of an animation at once; larger batches
-/// were measured to add memory without saving time.
-pub(crate) fn parallel_batch() -> usize {
-    rayon::current_num_threads().max(1)
-}
 
 /// True if the resource is rendered as an animation.
 pub fn is_animated(ws: &ResolvedWorksheet, collection: Collection, id: &str) -> bool {
@@ -951,21 +941,6 @@ impl<'a> Animation<'a> {
         })
     }
 
-    /// Sorted ticks in `[0, loop_len)` at which a new frame may start. Fails if
-    /// there are more than `limit`.
-    pub fn change_ticks(&self, limit: usize) -> Result<Vec<u64>, Exceeded> {
-        let mut periodics = Vec::new();
-        self.kind
-            .periodics(self.ws, self.clock, limit, &mut periodics)?;
-        time::change_ticks(&periodics, self.loop_len, limit)
-    }
-
-    /// The first pair of consecutive change ticks whose distance cannot be
-    /// written as an APNG delay, as `(tick, ticks until the next change)`.
-    pub fn delay_overflow(&self, ticks: &[u64]) -> Option<(u64, u64)> {
-        segments(ticks, self.loop_len).find(|&(_, len)| !time::delay_fits(len, self.clock))
-    }
-
     /// The image at `tick` of the loop, before `--scale`.
     pub fn render_at(&self, tick: u64) -> Image {
         self.kind
@@ -977,78 +952,47 @@ impl<'a> Animation<'a> {
             )
             .into_owned()
     }
+}
 
-    /// The frames of one loop with their durations in ticks, merging
-    /// consecutive identical frames when the merged delay still fits APNG.
-    pub fn frames(&self) -> Vec<(Image, u64)> {
-        let ticks = self.all_change_ticks();
-        let lengths = segments(&ticks, self.loop_len).map(|(_, len)| len);
-        self.merged(&ticks, lengths, |a, b| {
-            time::delay_fits(a + b, self.clock).then_some(a + b)
-        })
+impl FrameSequence for Animation<'_> {
+    fn width(&self) -> u32 {
+        self.width
     }
 
-    /// The distinct frames of one loop with their exact durations in ticks:
-    /// consecutive identical frames are always merged, with no bound on the
-    /// merged duration. The durations add up to [`Self::loop_len`].
-    pub fn exact_frames(&self) -> Vec<(Image, u64)> {
-        let ticks = self.all_change_ticks();
-        let lengths = segments(&ticks, self.loop_len).map(|(_, len)| len);
-        self.merged(&ticks, lengths, |a, b| Some(a + b))
+    fn height(&self) -> u32 {
+        self.height
     }
 
-    /// The frames of one loop with their WebP durations in milliseconds (see
-    /// [`time::ms_durations`]): segments of 0 ms are skipped without being
-    /// rendered, then consecutive identical frames are merged. Durations may
-    /// exceed what one WebP frame can hold; the encoder splits them.
-    pub fn ms_frames(&self) -> Vec<(Image, u128)> {
-        let ticks = self.all_change_ticks();
-        let durations = self.ms_durations(&ticks);
-        self.merged(&ticks, durations.into_iter(), |a, b| Some(a + b))
+    fn clock(&self) -> u64 {
+        self.clock
     }
 
-    /// Upper bound of the WebP frames written for `ticks` (from
-    /// [`Self::change_ticks`]), counting every non-zero segment split into
-    /// parts of at most `max_ms`. Merging only lowers the count.
-    pub fn ms_frame_bound(&self, ticks: &[u64], max_ms: u128) -> u128 {
-        self.ms_durations(ticks)
-            .into_iter()
-            .map(|d| d.div_ceil(max_ms))
-            .sum()
+    fn loop_len(&self) -> u64 {
+        self.loop_len
     }
 
-    fn all_change_ticks(&self) -> Vec<u64> {
-        self.change_ticks(MAX_FRAMES)
-            .expect("the export plan bounds the frame count")
+    fn rates(&self) -> &[u32] {
+        &self.rates
     }
 
-    fn ms_durations(&self, ticks: &[u64]) -> Vec<u128> {
-        let ends: Vec<u64> = segments(ticks, self.loop_len)
-            .map(|(start, len)| start + len)
-            .collect();
-        time::ms_durations(&ends, self.clock)
+    fn change_ticks(&self, limit: usize) -> Result<Vec<u64>, Exceeded> {
+        let mut periodics = Vec::new();
+        self.kind
+            .periodics(self.ws, self.clock, limit, &mut periodics)?;
+        time::change_ticks(&periodics, self.loop_len, limit)
     }
 
-    /// Renders the segment starting at each of `ticks`, with the matching
-    /// duration from `durations`. Segments whose duration is zero are skipped
-    /// without rendering. A frame identical to the previous one is merged
-    /// into it when `merge` returns the merged duration.
-    fn merged<D>(
+    fn render_segments(
         &self,
-        ticks: &[u64],
-        durations: impl Iterator<Item = D>,
-        merge: impl Fn(D, D) -> Option<D>,
-    ) -> Vec<(Image, D)>
-    where
-        D: Copy + Default + PartialEq + Send + Sync,
-    {
-        let segments: Vec<(u64, D)> = ticks
+        segments: &[(u64, u128)],
+        merge: &dyn Fn(u128, u128) -> Option<u128>,
+    ) -> Vec<(Image, u128)> {
+        let segments: Vec<(u64, u128)> = segments
             .iter()
             .copied()
-            .zip(durations)
-            .filter(|&(_, duration)| duration != D::default())
+            .filter(|&(_, duration)| duration != 0)
             .collect();
-        let mut frames: Vec<(Image, D)> = Vec::new();
+        let mut frames: Vec<(Image, u128)> = Vec::new();
         // Static images are computed once, then shared read-only by every
         // thread. Segments are rendered in parallel, batch by batch; merging
         // then runs in order, so the result is the same as rendering one
@@ -1078,12 +1022,4 @@ impl<'a> Animation<'a> {
         }
         frames
     }
-}
-
-/// `(start, length)` of each segment between consecutive change ticks.
-fn segments(ticks: &[u64], loop_len: u64) -> impl Iterator<Item = (u64, u64)> + '_ {
-    ticks.iter().enumerate().map(move |(i, &t)| {
-        let next = ticks.get(i + 1).copied().unwrap_or(loop_len);
-        (t, next - t)
-    })
 }

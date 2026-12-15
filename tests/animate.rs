@@ -8,12 +8,12 @@ mod common;
 
 use common::load;
 use pixel_perfect::ResolvedWorksheet;
-use pixel_perfect::common::Rgba;
-use pixel_perfect::common::{Image, TRANSPARENT};
+use pixel_perfect::codec::{png, webp};
+use pixel_perfect::common::{Exceeded, FrameSequence, Image, Rgba, TRANSPARENT, gcd, reduced};
 use pixel_perfect::model::{Axis, Collection, Rotation, Transform};
 use pixel_perfect::render::animate::{self, Animation, ElementState, round_away, timeline_state};
 use pixel_perfect::render::compose;
-use pixel_perfect::time;
+use pixel_perfect::render::time;
 use serde_json::{Value, json};
 
 // Worksheet builder: palette `p` maps `A`..`H` to opaque colors whose red
@@ -68,9 +68,7 @@ fn show(image: &Image) -> Vec<String> {
 
 /// Frames of a resource as (rows joined by `/`, ticks).
 fn frames(ws: &ResolvedWorksheet, collection: Collection, id: &str) -> Vec<(String, u64)> {
-    Animation::new(ws, collection, id)
-        .unwrap()
-        .frames()
+    png::apng_frames(&Animation::new(ws, collection, id).unwrap())
         .iter()
         .map(|(image, ticks)| (show(image).join("/"), *ticks))
         .collect()
@@ -275,7 +273,7 @@ fn change_ticks_stop_early() {
     let ws = coprime_panel();
     assert_eq!(
         anim(&ws, Collection::Panels, "x").change_ticks(3),
-        Err(time::Exceeded)
+        Err(Exceeded)
     );
 }
 
@@ -288,8 +286,8 @@ fn two_directly_played_rates_always_fit() {
             let clock = time::lcm(a, b).unwrap();
             // Boundaries are multiples of clock/a and clock/b; every distance
             // between two of them is a multiple of their gcd.
-            let step = time::gcd((clock / a).into(), (clock / b).into()) as u64;
-            assert!(time::reduced(step, clock).1 <= 10_000, "{a} and {b}");
+            let step = gcd((clock / a).into(), (clock / b).into()) as u64;
+            assert!(reduced(step, clock).1 <= 10_000, "{a} and {b}");
         }
     }
 }
@@ -311,7 +309,7 @@ fn nested_coprime_rates_can_overflow_the_denominator() {
     let a = anim(&ws, Collection::Scenes, "s");
     assert_eq!(a.clock, 716_539);
     let ticks = a.change_ticks(1_000_000).unwrap();
-    assert!(a.delay_overflow(&ticks).is_some());
+    assert!(png::delay_overflow(&a, &ticks).is_some());
 }
 
 // Flipbook playback
@@ -789,13 +787,13 @@ fn change_hidden_by_clipping() {
 fn durations_sum_to_the_loop() {
     let ws = coprime_panel();
     let a = anim(&ws, Collection::Panels, "x");
-    let total: u64 = a.frames().iter().map(|(_, t)| t).sum();
+    let total: u64 = png::apng_frames(&a).iter().map(|(_, t)| t).sum();
     assert_eq!(total, a.loop_len);
     let ws = layered_scene(json!([
         { "_timeline": "tl", "coordinates": [0, 0] }, { "_panel": "anim", "coordinates": [0, 0] }
     ]));
     let a = anim(&ws, Collection::Scenes, "s");
-    let total: u64 = a.frames().iter().map(|(_, t)| t).sum();
+    let total: u64 = png::apng_frames(&a).iter().map(|(_, t)| t).sum();
     assert_eq!(total, a.loop_len);
 }
 
@@ -822,7 +820,7 @@ fn submillisecond_frame_is_dropped_and_neighbours_merge() {
     assert_eq!(pixel(&a.render_at(0)), RED);
     assert_eq!(pixel(&a.render_at(100)), RED);
 
-    let frames = a.ms_frames();
+    let frames = webp::ms_frames(&a);
     // The first frame is red and runs past the dropped blue segment.
     assert_eq!(pixel(&frames[0].0), RED);
     assert!(frames[0].1 > 10, "{}", frames[0].1);
@@ -841,7 +839,7 @@ fn ms_frames_of_thirds() {
         "flipbooks": [flipbook("fb", 3, &[("a", 1), ("b", 1), ("a", 1)])]
     }));
     let a = Animation::new(&ws, Collection::Flipbooks, "fb").unwrap();
-    let durations: Vec<u128> = a.ms_frames().iter().map(|(_, d)| *d).collect();
+    let durations: Vec<u128> = webp::ms_frames(&a).iter().map(|(_, d)| *d).collect();
     assert_eq!(durations, [333, 334, 333]);
 }
 
@@ -849,11 +847,11 @@ fn ms_frames_of_thirds() {
 fn ms_frame_bound_counts_split_parts() {
     let ws = submillisecond();
     let a = Animation::new(&ws, Collection::Panels, "pixel").unwrap();
-    let ticks = a.change_ticks(animate::MAX_FRAMES).unwrap();
-    let nonzero = a.ms_frame_bound(&ticks, u128::MAX);
-    assert!(nonzero >= a.ms_frames().len() as u128);
+    let ticks = a.change_ticks(png::MAX_FRAMES).unwrap();
+    let nonzero = webp::ms_frame_bound(&a, &ticks, u128::MAX);
+    assert!(nonzero >= webp::ms_frames(&a).len() as u128);
     // Parts of at most 1 ms: one per millisecond of the loop.
-    assert_eq!(a.ms_frame_bound(&ticks, 1), 2000);
+    assert_eq!(webp::ms_frame_bound(&a, &ticks, 1), 2000);
 }
 
 // Exact frames (--single-frames)
@@ -913,7 +911,7 @@ fn exact_frames_merge_past_the_apng_delay_limit() {
     let a = anim(&ws, Collection::Scenes, "s");
     assert_eq!(a.clock, 716_539);
     assert!(
-        a.frames().len() > 2,
+        png::apng_frames(&a).len() > 2,
         "APNG merging stops at the delay limit"
     );
     let step = a.clock / 83;

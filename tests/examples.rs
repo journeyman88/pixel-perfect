@@ -261,7 +261,7 @@ fn campfire_example_renders_single_frames() {
                 total.num * frame.duration.den + frame.duration.num * total.den,
                 total.den * frame.duration.den,
             );
-            let (num, den) = pixel_perfect::time::reduced(n, d);
+            let (num, den) = pixel_perfect::common::reduced(n, d);
             total = export::Fraction { num, den };
         }
         assert_eq!(

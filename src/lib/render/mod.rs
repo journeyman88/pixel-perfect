@@ -10,6 +10,7 @@
 use crate::model::Collection;
 pub mod animate;
 pub mod compose;
+pub mod time;
 pub mod transform;
 
 use crate::common::{Image, TRANSPARENT};

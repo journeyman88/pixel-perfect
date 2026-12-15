@@ -4,8 +4,7 @@
 //! Compositing: the source-over rule, drawing with clipping, and rendering of
 //! static panels and scenes.
 
-use crate::common::Rgba;
-use crate::common::{Image, TRANSPARENT};
+use crate::common::{Image, Rgba, TRANSPARENT};
 use crate::model::{ElementSource, Panel, Scene};
 use crate::render;
 use crate::render::transform;

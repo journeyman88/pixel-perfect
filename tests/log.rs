@@ -15,8 +15,7 @@ use std::process::{Command, Output};
 use common::{fixture, log_codes, log_lines};
 use images::rgba_png;
 use pixel_perfect::Code;
-use pixel_perfect::common::Image;
-use pixel_perfect::common::Rgba;
+use pixel_perfect::common::{Image, Rgba};
 use serde_json::{Value, json};
 
 fn bin() -> Command {

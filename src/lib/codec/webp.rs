@@ -12,15 +12,19 @@ use rayon::prelude::*;
 
 use crate::codec::delta::{self, Rect};
 use crate::codec::{AnimationEncoder, EncodeError, ImageEncoder, SharedEncoder};
-use crate::common::Image;
+use crate::common::{FrameSequence, Image, segments};
 use crate::error::Code;
-use crate::render::animate::{Animation, MAX_FRAMES};
 
 /// Largest width or height a `VP8L` bitstream can store (14 bits).
 pub const MAX_SIDE: u32 = 16384;
 
 /// Longest duration of one `ANMF` frame, in milliseconds (24 bits).
 pub const MAX_DURATION_MS: u128 = 0xff_ffff;
+
+/// Most frames written in one animation. The container stores no frame
+/// count, so this is the bound shared with APNG, not a WebP limit: the RIFF
+/// size limit is checked while encoding.
+pub const MAX_FRAMES: usize = (1 << 31) - 1;
 
 /// Lossless WebP, still and animated.
 pub(crate) struct Webp;
@@ -49,9 +53,13 @@ impl ImageEncoder for Webp {
 }
 
 impl AnimationEncoder for Webp {
+    fn max_frames(&self) -> usize {
+        MAX_FRAMES
+    }
+
     /// The frames stay within the maximum once the long ones are split.
-    fn check(&self, animation: &Animation, ticks: &[u64]) -> Result<(), (Code, String)> {
-        let bound = animation.ms_frame_bound(ticks, MAX_DURATION_MS);
+    fn check(&self, seq: &dyn FrameSequence, ticks: &[u64]) -> Result<(), (Code, String)> {
+        let bound = ms_frame_bound(seq, ticks, MAX_DURATION_MS);
         if bound <= MAX_FRAMES as u128 {
             return Ok(());
         }
@@ -63,8 +71,8 @@ impl AnimationEncoder for Webp {
         ))
     }
 
-    fn encode(&self, animation: &Animation, scale: u32) -> Result<(Vec<u8>, usize), EncodeError> {
-        let frames = animation.ms_frames();
+    fn encode(&self, seq: &dyn FrameSequence, scale: u32) -> Result<(Vec<u8>, usize), EncodeError> {
+        let frames = ms_frames(seq);
         let frames: Vec<WebpFrame> = frames
             .iter()
             .map(|(image, duration_ms)| WebpFrame {
@@ -74,6 +82,63 @@ impl AnimationEncoder for Webp {
             .collect();
         animated_scaled(&frames, scale)
     }
+}
+
+/// `ticks / clock` seconds in milliseconds, rounded to the nearest, halves up.
+/// `u128`, because a `u64` tick count in milliseconds can exceed `u64`.
+fn round_ms(ticks: u64, clock: u64) -> u128 {
+    let (t, c) = (u128::from(ticks), u128::from(clock));
+    (2 * 1000 * t + c) / (2 * c)
+}
+
+/// WebP frame durations in milliseconds for frames ending at the sorted ticks
+/// `ends` of a clock of `clock` ticks per second; the first frame starts at 0.
+/// Each end is rounded to the nearest millisecond and durations are the
+/// differences, so rounding errors never accumulate. Durations may be 0.
+pub fn ms_durations(ends: &[u64], clock: u64) -> Vec<u128> {
+    let mut previous = 0;
+    ends.iter()
+        .map(|&end| {
+            let ms = round_ms(end, clock);
+            let duration = ms - previous;
+            previous = ms;
+            duration
+        })
+        .collect()
+}
+
+/// The durations in milliseconds of the segments of `seq` starting at its
+/// change ticks `ticks` (see [`ms_durations`]).
+fn segment_ms(seq: &dyn FrameSequence, ticks: &[u64]) -> Vec<u128> {
+    let ends: Vec<u64> = segments(ticks, seq.loop_len())
+        .map(|(start, len)| start + len)
+        .collect();
+    ms_durations(&ends, seq.clock())
+}
+
+/// The frames of one loop of `seq` with their WebP durations in milliseconds
+/// (see [`ms_durations`]): segments of 0 ms are skipped without being
+/// rendered, then consecutive identical frames are merged. Durations may
+/// exceed what one WebP frame can hold; the encoder splits them.
+///
+/// Panics if `seq` has more than [`MAX_FRAMES`] change ticks: the export plan
+/// rejects it first.
+pub fn ms_frames(seq: &dyn FrameSequence) -> Vec<(Image, u128)> {
+    let ticks = seq
+        .change_ticks(MAX_FRAMES)
+        .expect("the export plan bounds the frame count");
+    let segments: Vec<(u64, u128)> = ticks.iter().copied().zip(segment_ms(seq, &ticks)).collect();
+    seq.render_segments(&segments, &|a, b| Some(a + b))
+}
+
+/// Upper bound of the WebP frames written for the change ticks `ticks` of
+/// `seq`, counting every non-zero segment split into parts of at most
+/// `max_ms`. Merging only lowers the count.
+pub fn ms_frame_bound(seq: &dyn FrameSequence, ticks: &[u64], max_ms: u128) -> u128 {
+    segment_ms(seq, ticks)
+        .into_iter()
+        .map(|d| d.div_ceil(max_ms))
+        .sum()
 }
 
 /// `VP8X` flag: the file contains an animation.
@@ -295,6 +360,34 @@ pub fn animated_scaled(frames: &[WebpFrame], scale: u32) -> Result<(Vec<u8>, usi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thirds_of_a_second() {
+        assert_eq!(ms_durations(&[1, 2, 3], 3), [333, 334, 333]);
+    }
+    #[test]
+    fn whole_millisecond_loop_sums_exactly() {
+        // 45 frame-units at 30 fps: 1.5 s.
+        let ends: Vec<u64> = (1..=45).collect();
+        let durations = ms_durations(&ends, 30);
+        assert_eq!(durations.iter().sum::<u128>(), 1500);
+        assert!(durations.iter().all(|&d| d == 33 || d == 34));
+    }
+    #[test]
+    fn half_millisecond_rounds_up() {
+        // 1/2000 s = 0.5 ms, 3/2000 s = 1.5 ms.
+        assert_eq!(ms_durations(&[1, 3], 2000), [1, 1]);
+    }
+    #[test]
+    fn sub_millisecond_segment_is_zero() {
+        // fps 100 and 99 on a 9900 ticks-per-second clock: 1/100 s = 99 ticks,
+        // 1/99 s = 100 ticks. Both round to 10 ms.
+        assert_eq!(ms_durations(&[99, 100], 9900), [10, 0]);
+    }
+    #[test]
+    fn huge_tick_counts_do_not_overflow() {
+        assert_eq!(ms_durations(&[u64::MAX], 1), [u128::from(u64::MAX) * 1000]);
+    }
 
     #[test]
     fn long_durations_split_into_full_parts_and_a_rest() {

@@ -15,14 +15,14 @@ use rayon::prelude::*;
 
 use crate::cleanup::{self, Removal, RemoveFailure};
 use crate::codec::EncodeError;
-use crate::common::Image;
+use crate::common::{FrameSequence, Image, parallel_batch, reduced};
 use crate::error::{Code, Diagnostic, Location};
 use crate::manifest::{self, Problem};
 use crate::model::{Collection, ElementSource, Panel, Transform, Transition, split_pointer};
-use crate::render::animate::{self, Animation, MAX_FRAMES};
+use crate::render;
+use crate::render::animate::{self, Animation};
 use crate::render::transform;
 use crate::semantic::ResolvedWorksheet;
-use crate::{render, time};
 
 pub use crate::codec::OutputFormat;
 pub use crate::manifest::{
@@ -477,9 +477,11 @@ fn plan_animation(
         usize::try_from(max / frame_bytes).unwrap_or(usize::MAX)
     });
     // A single frame over the limit is reported by the size walk.
-    let limit = by_size.clamp(1, MAX_FRAMES);
+    let encoder = options.format.animation_encoder();
+    let max_frames = encoder.max_frames();
+    let limit = by_size.clamp(1, max_frames);
     let ticks = animation.change_ticks(limit).map_err(|_| {
-        let message = if by_size < MAX_FRAMES {
+        let message = if by_size < max_frames {
             format!(
                 "the animation needs more than {limit} frames of {w}x{h}{before_scaling} (over {}), more than the {} image size limit; raise it with --max-image-size",
                 human_size(u128::from(frame_bytes) * (limit as u128 + 1)),
@@ -487,7 +489,7 @@ fn plan_animation(
             )
         } else {
             format!(
-                "the animation needs more than {MAX_FRAMES} frames, the {} maximum",
+                "the animation needs more than {max_frames} frames, the {} maximum",
                 options.format.encoder().label()
             )
         };
@@ -496,12 +498,9 @@ fn plan_animation(
     // With --single-frames no animated container is written, so its timing
     // limits do not apply.
     if !options.single_frames {
-        options
-            .format
-            .animation_encoder()
-            .check(&animation, &ticks)?;
+        encoder.check(&animation, &ticks)?;
     }
-    let (num, den) = time::reduced(animation.loop_len, animation.clock);
+    let (num, den) = reduced(animation.loop_len, animation.clock);
     Ok(Fraction { num, den })
 }
 
@@ -628,7 +627,7 @@ pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec
                 Ok(seconds) => {
                     if collection == Collection::Sequences {
                         let q = &ws.model.sequences[index];
-                        let (num, den) = time::reduced(q.duration, u64::from(q.fps));
+                        let (num, den) = reduced(q.duration, u64::from(q.fps));
                         let own = Fraction { num, den };
                         if own != seconds {
                             let mut data = serde_json::Map::new();
@@ -760,7 +759,7 @@ fn write_frames(
     let mut out = Vec::with_capacity(frames.len());
     // Frames are encoded in parallel, batch by batch, and written in order.
     let indexed: Vec<(usize, &(Image, u64))> = frames.iter().enumerate().collect();
-    for batch in indexed.chunks(animate::parallel_batch()) {
+    for batch in indexed.chunks(parallel_batch()) {
         let encoded: Vec<Vec<u8>> = batch
             .par_iter()
             .map(|(_, (image, _))| encode(&image.upscale(options.scale)))
@@ -768,7 +767,7 @@ fn write_frames(
         for (&(index, (_, ticks)), bytes) in batch.iter().zip(encoded) {
             let path = format!("{}/{}.{ext}", output.path, frame_name(index, frames.len()));
             counts.add(write_file(&options.output_path.join(&path), &bytes)?);
-            let (num, den) = time::reduced(*ticks, animation.clock);
+            let (num, den) = reduced(*ticks, animation.clock);
             out.push(ManifestFrame {
                 index,
                 path,

@@ -48,7 +48,6 @@ pub mod render;
 pub mod resolve;
 pub mod schema;
 pub mod semantic;
-pub mod time;
 
 use std::path::Path;
 

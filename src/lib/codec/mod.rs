@@ -20,12 +20,16 @@
 //! one limited to 256 colors. To add one, implement `ImageDecoder` and add
 //! it to `DECODERS`.
 //!
+//! Codecs work on [`Image`]s and on [`FrameSequence`]s, never on worksheet
+//! resources: they do not depend on rendering. Each format keeps its own
+//! rules of time (APNG delays as 16-bit fractions, WebP durations in
+//! milliseconds) and decides which identical frames to merge.
+//!
 //! [`delta`] finds what changes between two frames, for the formats whose
 //! animations store only that.
 
-use crate::common::Image;
+use crate::common::{FrameSequence, Image};
 use crate::error::Code;
-use crate::render::animate::Animation;
 
 pub mod delta;
 pub mod png;
@@ -60,16 +64,21 @@ pub(crate) trait ImageEncoder: Sync {
     fn animation(&self) -> Option<&dyn AnimationEncoder>;
 }
 
-/// A format that can also store animations. It takes the [`Animation`], not
-/// frames with their durations, because formats measure time differently.
+/// A format that can also store animations. It takes a [`FrameSequence`],
+/// not frames with their durations, because formats measure time
+/// differently.
 pub(crate) trait AnimationEncoder: ImageEncoder {
-    /// Checks that the format can store the timing of `animation`, whose
-    /// change ticks are `ticks`, before anything is written.
-    fn check(&self, animation: &Animation, ticks: &[u64]) -> Result<(), (Code, String)>;
+    /// Most change ticks an animation may have. The export plan rejects an
+    /// animation with more, so the encoders never see one.
+    fn max_frames(&self) -> usize;
 
-    /// Encodes one loop of `animation`, enlarged by `scale`; returns the file
-    /// and the number of frames written. [`Self::check`] must have passed.
-    fn encode(&self, animation: &Animation, scale: u32) -> Result<(Vec<u8>, usize), EncodeError>;
+    /// Checks that the format can store the timing of `seq`, whose change
+    /// ticks are `ticks`, before anything is written.
+    fn check(&self, seq: &dyn FrameSequence, ticks: &[u64]) -> Result<(), (Code, String)>;
+
+    /// Encodes one loop of `seq`, enlarged by `scale`; returns the file and
+    /// the number of frames written. [`Self::check`] must have passed.
+    fn encode(&self, seq: &dyn FrameSequence, scale: u32) -> Result<(Vec<u8>, usize), EncodeError>;
 }
 
 /// Why an output could not be encoded after the plan accepted it.

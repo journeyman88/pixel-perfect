@@ -6,8 +6,7 @@
 mod common;
 
 use common::load;
-use pixel_perfect::common::Rgba;
-use pixel_perfect::common::{Image, TRANSPARENT, canonical};
+use pixel_perfect::common::{Image, Rgba, TRANSPARENT, canonical};
 use pixel_perfect::render::compose::{self, blend, draw, source_over};
 use serde_json::{Value, json};
 

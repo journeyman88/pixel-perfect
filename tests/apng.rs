@@ -8,8 +8,7 @@ mod images;
 
 use images::{chunk_data, chunks, decode, decode_apng, header};
 use pixel_perfect::codec::png::{self, ApngFrame, Encoding};
-use pixel_perfect::common::Rgba;
-use pixel_perfect::common::{Image, TRANSPARENT};
+use pixel_perfect::common::{Image, Rgba, TRANSPARENT};
 
 const R: Rgba = Rgba([255, 0, 0, 255]);
 const G: Rgba = Rgba([0, 255, 0, 255]);
@@ -336,12 +335,12 @@ fn fixture_animations_round_trip() {
                     continue;
                 }
                 let animation = Animation::new(&ws, collection, &id).unwrap();
-                let frames = animation.frames();
+                let frames = png::apng_frames(&animation);
                 let images: Vec<Image> = frames.iter().map(|(i, _)| i.clone()).collect();
                 let delays: Vec<(u16, u16)> = frames
                     .iter()
                     .map(|(_, t)| {
-                        let (n, d) = pixel_perfect::time::reduced(*t, animation.clock);
+                        let (n, d) = pixel_perfect::common::reduced(*t, animation.clock);
                         (n as u16, d as u16)
                     })
                     .collect();

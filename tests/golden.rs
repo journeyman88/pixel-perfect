@@ -13,6 +13,7 @@ mod images;
 
 use std::path::{Path, PathBuf};
 
+use pixel_perfect::codec::png;
 use pixel_perfect::export::{self, OutputFormat, RenderOptions};
 
 fn render_to(
@@ -353,7 +354,7 @@ fn golden_apngs_decode_to_the_rendered_frames() {
                 std::fs::read(root.join(name).join(entry["path"].as_str().unwrap())).unwrap();
             let (decoded, _) = images::decode_apng(&bytes);
             let animation = Animation::new(&ws, collection, id).unwrap();
-            let expected = animation.frames();
+            let expected = png::apng_frames(&animation);
             assert_eq!(decoded.len(), expected.len(), "{name}{pointer}");
             for (i, (frame, (image, _))) in decoded.iter().zip(&expected).enumerate() {
                 assert!(

@@ -5,8 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::common::Rgba;
-use crate::common::{Image, TRANSPARENT};
+use crate::common::{Image, Rgba, TRANSPARENT};
 use crate::edit::Node;
 use crate::error::Code;
 use crate::import::alphabet;
