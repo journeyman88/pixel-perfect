@@ -20,6 +20,18 @@
 //! adds them to a worksheet through the format-preserving
 //! [`worksheet::edit`]ors.
 //!
+//! # Layers
+//!
+//! Each module has a tier and uses only modules of lower tiers, so the
+//! dependency graph has no cycles:
+//!
+//! 0. [`common`]: no module dependency;
+//! 1. [`worksheet`], [`codec`];
+//! 2. [`render`];
+//! 3. [`output`], [`import`].
+//!
+//! `tests/layers.rs` checks it against the source.
+//!
 //! # Layout
 //!
 //! The package has two crates in two directories: this library in
