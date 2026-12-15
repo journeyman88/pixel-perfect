@@ -11,7 +11,7 @@ use image_webp::{ColorType, EncoderParams, WebPEncoder};
 use rayon::prelude::*;
 
 use crate::animate::{Animation, MAX_FRAMES};
-use crate::codec::{AnimationCodec, EncodeError, ImageCodec, StillEncoder};
+use crate::codec::{AnimationEncoder, EncodeError, ImageEncoder, SharedEncoder};
 use crate::delta::{self, Rect};
 use crate::error::Code;
 use crate::raster::Image;
@@ -25,7 +25,7 @@ pub const MAX_DURATION_MS: u128 = 0xff_ffff;
 /// Lossless WebP, still and animated.
 pub(crate) struct Webp;
 
-impl ImageCodec for Webp {
+impl ImageEncoder for Webp {
     fn extension(&self) -> &'static str {
         "webp"
     }
@@ -39,16 +39,16 @@ impl ImageCodec for Webp {
     }
 
     /// Every file is true color, so there is no color space to share.
-    fn stills(&self, _: &[&Image]) -> StillEncoder {
+    fn stills(&self, _: &[&Image]) -> SharedEncoder {
         Box::new(still)
     }
 
-    fn animation(&self) -> Option<&dyn AnimationCodec> {
+    fn animation(&self) -> Option<&dyn AnimationEncoder> {
         Some(self)
     }
 }
 
-impl AnimationCodec for Webp {
+impl AnimationEncoder for Webp {
     /// The frames stay within the maximum once the long ones are split.
     fn check(&self, animation: &Animation, ticks: &[u64]) -> Result<(), (Code, String)> {
         let bound = animation.ms_frame_bound(ticks, MAX_DURATION_MS);

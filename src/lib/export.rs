@@ -499,7 +499,7 @@ fn plan_animation(
         } else {
             format!(
                 "the animation needs more than {MAX_FRAMES} frames, the {} maximum",
-                options.format.codec().label()
+                options.format.encoder().label()
             )
         };
         (Code::AnimationTooManyFrames, message)
@@ -507,7 +507,10 @@ fn plan_animation(
     // With --single-frames no animated container is written, so its timing
     // limits do not apply.
     if !options.single_frames {
-        options.format.animation_codec().check(&animation, &ticks)?;
+        options
+            .format
+            .animation_encoder()
+            .check(&animation, &ticks)?;
     }
     let (num, den) = time::reduced(animation.loop_len, animation.clock);
     Ok(Fraction { num, den })
@@ -627,14 +630,14 @@ pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec
             u64::from(w) * u64::from(options.scale),
             u64::from(h) * u64::from(options.scale),
         );
-        let max_side = options.format.codec().max_side();
+        let max_side = options.format.encoder().max_side();
         if sw > max_side || sh > max_side {
             diagnostics.push(Diagnostic::at(
                 Code::RenderFormatSize,
                 id_pointer,
                 format!(
                     "scaled image {sw}x{sh} is too large for {} (at most {max_side} pixels per side)",
-                    options.format.codec().label()
+                    options.format.encoder().label()
                 ),
             ));
             continue;
@@ -773,7 +776,7 @@ fn write_frames(
     let frames = animation.exact_frames();
     // One color space for the whole collection, as in an animated file.
     let images: Vec<&Image> = frames.iter().map(|(image, _)| image).collect();
-    let encode = options.format.codec().stills(&images);
+    let encode = options.format.encoder().stills(&images);
     let ext = options.format.extension();
     let mut out = Vec::with_capacity(frames.len());
     // Frames are encoded in parallel, batch by batch, and written in order.
@@ -874,7 +877,7 @@ fn write_counted(
                     .expect("the export plan checked the time model");
                 let (bytes, frames) = options
                     .format
-                    .animation_codec()
+                    .animation_encoder()
                     .encode(&animation, options.scale)
                     .map_err(|source| RenderError::Encode {
                         pointer: output.pointer.clone(),
@@ -885,7 +888,7 @@ fn write_counted(
             }
             EntryKind::Static => {
                 let image = image(ws, output, options.scale);
-                options.format.codec().still(&image)
+                options.format.encoder().still(&image)
             }
         };
         counts.add(write_file(&options.output_path.join(&output.path), &bytes)?);
