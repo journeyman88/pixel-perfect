@@ -348,7 +348,7 @@ fn golden_apngs_decode_to_the_rendered_frames() {
                 continue;
             }
             let pointer = entry["id"].as_str().unwrap();
-            let (collection, id) = pointer[1..].split_once('/').unwrap();
+            let (collection, id) = pixel_perfect::model::split_pointer(pointer).unwrap();
             let bytes =
                 std::fs::read(root.join(name).join(entry["path"].as_str().unwrap())).unwrap();
             let (decoded, _) = images::decode_apng(&bytes);

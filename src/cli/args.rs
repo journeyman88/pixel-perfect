@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use pixel_perfect::export::{self, OutputFormat, RenderOptions};
+use pixel_perfect::model::{Collection, split_pointer};
 use pixel_perfect::{import, schema};
 
 /// Renders lossless pixel art from declarative worksheets.
@@ -235,12 +236,14 @@ fn parse_max_image_size(text: &str) -> Result<MaxImageSize, String> {
 }
 
 fn parse_pointer(text: &str) -> Result<String, String> {
-    match export::split_pointer(text) {
+    match split_pointer(text) {
         Some(_) => Ok(text.to_owned()),
-        None => Err(
-            "expected /<collection>/<id>, with collection one of sprites, flipbooks, \
-             panels, timelines, scenes, sequences"
-                .into(),
-        ),
+        None => {
+            let names: Vec<&str> = Collection::ALL.iter().map(|c| c.name()).collect();
+            Err(format!(
+                "expected /<collection>/<id>, with collection one of {}",
+                names.join(", ")
+            ))
+        }
     }
 }

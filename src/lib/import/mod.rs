@@ -4,8 +4,8 @@
 //! `pixel-perfect import`: adds a PNG to a worksheet as a palette and a
 //! sprite, losslessly and without disturbing the rest of the file.
 //!
-//! Pipeline: validate the original worksheet; decode and downscale the PNG
-//! ([`image`]); build the palette and lines ([`entries`]); insert them
+//! Pipeline: validate the original worksheet; decode the PNG
+//! ([`crate::codec::decode`]) and downscale it ([`image`]); build the palette and lines ([`entries`]); insert them
 //! ([`crate::edit`]); verify the result four ways; then write it atomically.
 //! Nothing touches the disk before every check has passed.
 
@@ -247,7 +247,7 @@ pub fn run_with(options: &ImportOptions, editor: Editor) -> Result<Imported, Imp
     }
 
     // Image.
-    let decoded = image::decode(&png, DEFAULT_MAX_DECODE_BYTES)
+    let decoded = crate::codec::decode(&png, DEFAULT_MAX_DECODE_BYTES)
         .map_err(|m| rejected(Code::ImportUnsupportedImage, png_path, m))?;
     let image = image::downscale(&decoded, options.scale)
         .map_err(|m| rejected(Code::ImportNotEnlarged, png_path, m))?;

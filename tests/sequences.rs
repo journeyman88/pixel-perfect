@@ -9,6 +9,7 @@ mod common;
 use common::load;
 use pixel_perfect::ResolvedWorksheet;
 use pixel_perfect::animate::{self, Animation, LayerState, sequence_state};
+use pixel_perfect::model::Collection;
 use pixel_perfect::raster::{Image, TRANSPARENT};
 use pixel_perfect::{compose, render};
 use serde_json::{Value, json};
@@ -80,7 +81,7 @@ fn show(image: &Image) -> String {
 }
 
 fn anim<'a>(ws: &'a ResolvedWorksheet) -> Animation<'a> {
-    Animation::new(ws, "sequences", "q").unwrap()
+    Animation::new(ws, Collection::Sequences, "q").unwrap()
 }
 
 fn frames(ws: &ResolvedWorksheet) -> Vec<(String, u64)> {
@@ -126,8 +127,8 @@ fn hidden_timeline_layer_makes_the_scene_static() {
         { "_timeline": "tl", "coordinates": [0, 0], "zIndex": 1, "visible": false }
     ] }]);
     let ws = sheet(extra);
-    assert!(!animate::is_animated(&ws, "scenes", "s"));
-    assert_eq!(show(&render::resource(&ws, "scenes", "s")), "A");
+    assert!(!animate::is_animated(&ws, Collection::Scenes, "s"));
+    assert_eq!(show(&render::resource(&ws, Collection::Scenes, "s")), "A");
 }
 
 #[test]
@@ -143,7 +144,7 @@ fn hidden_layer_does_not_lengthen_the_scene_loop() {
         { "_timeline": "long", "coordinates": [0, 0], "visible": false }
     ] }]);
     let ws = sheet(extra);
-    let a = Animation::new(&ws, "scenes", "s").unwrap();
+    let a = Animation::new(&ws, Collection::Scenes, "s").unwrap();
     assert_eq!(a.loop_len / a.clock, 2);
 }
 

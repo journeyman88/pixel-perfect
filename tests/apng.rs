@@ -303,6 +303,7 @@ fn translucent_change_is_never_masked() {
 #[test]
 fn fixture_animations_round_trip() {
     use pixel_perfect::animate::{self, Animation};
+    use pixel_perfect::model::Collection;
     for fixture in ["valid/animation.json", "valid/full.json"] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures")
@@ -310,7 +311,7 @@ fn fixture_animations_round_trip() {
         let ws = pixel_perfect::load_file(&path).unwrap();
         for (collection, ids) in [
             (
-                "flipbooks",
+                Collection::Flipbooks,
                 ws.model
                     .flipbooks
                     .iter()
@@ -318,15 +319,15 @@ fn fixture_animations_round_trip() {
                     .collect::<Vec<_>>(),
             ),
             (
-                "panels",
+                Collection::Panels,
                 ws.model.panels.iter().map(|p| p.id.clone()).collect(),
             ),
             (
-                "timelines",
+                Collection::Timelines,
                 ws.model.timelines.iter().map(|t| t.id.clone()).collect(),
             ),
             (
-                "scenes",
+                Collection::Scenes,
                 ws.model.scenes.iter().map(|s| s.id.clone()).collect(),
             ),
         ] {

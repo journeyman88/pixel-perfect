@@ -36,7 +36,6 @@ pub mod animate;
 pub mod cleanup;
 pub mod codec;
 pub mod compose;
-pub mod delta;
 pub mod edit;
 pub mod error;
 pub mod export;

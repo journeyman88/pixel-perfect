@@ -15,7 +15,7 @@ use common::assert_error;
 use pixel_perfect::codec::png::{self, Encoding};
 use pixel_perfect::export::{self, CleanSkipped, OutputFormat, RenderOptions};
 use pixel_perfect::manifest::{self, Problem};
-use pixel_perfect::model::Rgba;
+use pixel_perfect::model::{Collection, Rgba};
 use pixel_perfect::raster::TRANSPARENT;
 use pixel_perfect::{Format, ResolvedWorksheet, render};
 use serde_json::{Value, json};
@@ -381,7 +381,8 @@ fn rendered_apng_round_trip_with_scale() {
     export::render(&ws, &opts).unwrap();
     let bytes = std::fs::read(dir.path().join("scenes/night.png")).unwrap();
     let (decoded, _) = images::decode_apng(&bytes);
-    let animation = pixel_perfect::animate::Animation::new(&ws, "scenes", "night").unwrap();
+    let animation =
+        pixel_perfect::animate::Animation::new(&ws, Collection::Scenes, "night").unwrap();
     let expected = animation.frames();
     assert_eq!(decoded.len(), expected.len());
     for (frame, (image, ticks)) in decoded.iter().zip(&expected) {
@@ -848,7 +849,8 @@ fn rendered_animated_webp_round_trip_with_scale() {
     export::render(&ws, &opts).unwrap();
     let bytes = std::fs::read(dir.path().join("scenes/night.webp")).unwrap();
     let decoded = images::decode_webp_frames(&bytes);
-    let animation = pixel_perfect::animate::Animation::new(&ws, "scenes", "night").unwrap();
+    let animation =
+        pixel_perfect::animate::Animation::new(&ws, Collection::Scenes, "night").unwrap();
     let expected = animation.ms_frames();
     assert_eq!(decoded.len(), expected.len());
     for ((pixels, ms), (image, expected_ms)) in decoded.iter().zip(&expected) {
@@ -948,7 +950,7 @@ fn every_format_stores_any_image_exactly() {
         "panels": [{ "id": "all", "width": 52, "height": 8, "elements": elements }],
         "exports": ["/panels/all", "/flipbooks/f"]
     }));
-    let still = render::resource(&ws, "panels", "all");
+    let still = render::resource(&ws, Collection::Panels, "all");
     let colors: HashSet<_> = still.pixels().iter().map(|p| p.0).collect();
     let has = |alpha: fn(u8) -> bool| colors.iter().any(|c| alpha(c[3]));
     assert!(colors.len() > 256, "{}", colors.len());
@@ -1303,7 +1305,7 @@ fn single_png_frames_are_still_images_of_the_animation() {
         ..single_frames(dir.path())
     };
     let (_, manifest) = export::render(&ws, &opts).unwrap();
-    let expected = pixel_perfect::animate::Animation::new(&ws, "flipbooks", "spin")
+    let expected = pixel_perfect::animate::Animation::new(&ws, Collection::Flipbooks, "spin")
         .unwrap()
         .exact_frames();
     let frames = manifest
@@ -1351,7 +1353,7 @@ fn single_webp_frames_are_still_images_of_the_animation() {
         ..webp_options(dir.path())
     };
     let (_, manifest) = export::render(&ws, &opts).unwrap();
-    let expected = pixel_perfect::animate::Animation::new(&ws, "flipbooks", "spin")
+    let expected = pixel_perfect::animate::Animation::new(&ws, Collection::Flipbooks, "spin")
         .unwrap()
         .exact_frames();
     let frames = manifest

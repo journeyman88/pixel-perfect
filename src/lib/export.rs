@@ -4,7 +4,7 @@
 //! Export planning, file naming and writing.
 //!
 //! Rendering runs in two phases: [`plan`] decides every output and collects
-//! all errors without touching the disk; [`write`] renders and writes only a
+//! all errors without touching the disk; [`write()`] renders and writes only a
 //! clean plan, so an invalid request never leaves a half-written output.
 
 use std::collections::{HashMap, HashSet};
@@ -18,7 +18,7 @@ use crate::cleanup::{self, Removal, RemoveFailure};
 use crate::codec::EncodeError;
 use crate::error::{Code, Diagnostic, Location};
 use crate::manifest::{self, Problem};
-use crate::model::{ElementSource, Panel, Transform, Transition};
+use crate::model::{Collection, ElementSource, Panel, Transform, Transition, split_pointer};
 use crate::raster::{self, Image};
 use crate::semantic::ResolvedWorksheet;
 use crate::{render, time};
@@ -27,16 +27,6 @@ pub use crate::codec::OutputFormat;
 pub use crate::manifest::{
     EntryKind, Fraction, Manifest, ManifestEntry, ManifestFrame, ManifestOptions,
 };
-
-/// Collections that can be exported, in worksheet order.
-const COLLECTIONS: [&str; 6] = [
-    "sprites",
-    "flipbooks",
-    "panels",
-    "timelines",
-    "scenes",
-    "sequences",
-];
 
 /// Default of `--max-image-size`: 1 GiB of RGBA8 pixels.
 pub const DEFAULT_MAX_IMAGE_SIZE: u64 = 1 << 30;
@@ -131,7 +121,7 @@ pub struct RenderOptions {
 pub struct PlannedOutput {
     /// Export pointer, e.g. `/sprites/hero`.
     pub pointer: String,
-    pub collection: &'static str,
+    pub collection: Collection,
     pub id: String,
     pub kind: EntryKind,
     /// Path relative to the output path, with `/` separators: the file, or
@@ -258,50 +248,48 @@ pub fn file_name_problem(id: &str) -> Option<&'static str> {
 }
 
 /// Index of the resource `id` in `collection`, and its size before scaling.
-fn locate(ws: &ResolvedWorksheet, collection: &str, id: &str) -> Option<(usize, (u32, u32))> {
+fn locate(ws: &ResolvedWorksheet, collection: Collection, id: &str) -> Option<(usize, (u32, u32))> {
     let m = &ws.model;
     match collection {
-        "sprites" => {
+        Collection::Sprites => {
             let i = m.sprites.iter().position(|s| s.id == id)?;
             let s = ws.sprites.get(id)?;
             Some((i, (s.width(), s.height())))
         }
-        "flipbooks" => {
+        Collection::Flipbooks => {
             let i = m.flipbooks.iter().position(|f| f.id == id)?;
             Some((i, (m.flipbooks[i].width, m.flipbooks[i].height)))
         }
-        "panels" => {
+        Collection::Panels => {
             let i = m.panels.iter().position(|p| p.id == id)?;
             Some((i, (m.panels[i].width, m.panels[i].height)))
         }
-        "timelines" => {
+        Collection::Timelines => {
             let i = m.timelines.iter().position(|t| t.id == id)?;
             let panel = m.panels.iter().find(|p| p.id == m.timelines[i].panel)?;
             Some((i, (panel.width, panel.height)))
         }
-        "scenes" => {
+        Collection::Scenes => {
             let i = m.scenes.iter().position(|s| s.id == id)?;
             Some((i, (m.scenes[i].width, m.scenes[i].height)))
         }
-        "sequences" => {
+        Collection::Sequences => {
             let i = m.sequences.iter().position(|q| q.id == id)?;
             let scene = m.scenes.iter().find(|s| s.id == m.sequences[i].scene)?;
             Some((i, (scene.width, scene.height)))
         }
-        _ => None,
     }
 }
 
-fn collection_ids<'a>(ws: &'a ResolvedWorksheet, collection: &str) -> Vec<&'a str> {
+fn collection_ids(ws: &ResolvedWorksheet, collection: Collection) -> Vec<&str> {
     let m = &ws.model;
     match collection {
-        "sprites" => m.sprites.iter().map(|s| s.id.as_str()).collect(),
-        "flipbooks" => m.flipbooks.iter().map(|s| s.id.as_str()).collect(),
-        "panels" => m.panels.iter().map(|s| s.id.as_str()).collect(),
-        "timelines" => m.timelines.iter().map(|s| s.id.as_str()).collect(),
-        "scenes" => m.scenes.iter().map(|s| s.id.as_str()).collect(),
-        "sequences" => m.sequences.iter().map(|s| s.id.as_str()).collect(),
-        _ => Vec::new(),
+        Collection::Sprites => m.sprites.iter().map(|s| s.id.as_str()).collect(),
+        Collection::Flipbooks => m.flipbooks.iter().map(|s| s.id.as_str()).collect(),
+        Collection::Panels => m.panels.iter().map(|s| s.id.as_str()).collect(),
+        Collection::Timelines => m.timelines.iter().map(|s| s.id.as_str()).collect(),
+        Collection::Scenes => m.scenes.iter().map(|s| s.id.as_str()).collect(),
+        Collection::Sequences => m.sequences.iter().map(|s| s.id.as_str()).collect(),
     }
 }
 
@@ -464,7 +452,7 @@ fn wide((w, h): (u32, u32)) -> (u64, u64) {
 /// store its timing. Returns the loop length.
 fn plan_animation(
     ws: &ResolvedWorksheet,
-    collection: &str,
+    collection: Collection,
     id: &str,
     options: &RenderOptions,
 ) -> Result<Fraction, (Code, String)> {
@@ -499,7 +487,7 @@ fn plan_animation(
         } else {
             format!(
                 "the animation needs more than {MAX_FRAMES} frames, the {} maximum",
-                options.format.codec().label()
+                options.format.encoder().label()
             )
         };
         (Code::AnimationTooManyFrames, message)
@@ -507,7 +495,10 @@ fn plan_animation(
     // With --single-frames no animated container is written, so its timing
     // limits do not apply.
     if !options.single_frames {
-        options.format.animation_codec().check(&animation, &ticks)?;
+        options
+            .format
+            .animation_encoder()
+            .check(&animation, &ticks)?;
     }
     let (num, den) = time::reduced(animation.loop_len, animation.clock);
     Ok(Fraction { num, den })
@@ -522,22 +513,13 @@ fn seconds_text(f: &Fraction) -> String {
     }
 }
 
-/// Splits an export pointer, `/<collection>/<id>`, into its collection and
-/// its id, which can contain `/`. `None` if it has another form or the
-/// collection cannot be exported.
-pub fn split_pointer(pointer: &str) -> Option<(&'static str, &str)> {
-    let (collection, id) = pointer.strip_prefix('/')?.split_once('/')?;
-    let collection = COLLECTIONS.iter().find(|&&c| c == collection)?;
-    (!id.is_empty()).then_some((*collection, id))
-}
-
 /// Decides every output of a render, or returns every problem found.
 pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec<Diagnostic>> {
     let mut diagnostics = Vec::new();
     let mut notices = Vec::new();
 
     // Selection: (collection, id). Every collection is exportable.
-    let mut selected: Vec<(&'static str, String)> = Vec::new();
+    let mut selected: Vec<(Collection, String)> = Vec::new();
     match (&options.ids, &ws.model.exports) {
         (Some(ids), _) => {
             let mut seen = HashSet::new();
@@ -570,7 +552,7 @@ pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec
             }
         }
         (None, None) => {
-            for collection in COLLECTIONS {
+            for collection in Collection::ALL {
                 for id in collection_ids(ws, collection) {
                     selected.push((collection, id.to_owned()));
                 }
@@ -580,7 +562,7 @@ pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec
 
     // Names.
     let ext = options.format.extension();
-    let mut taken: HashMap<(&str, String), String> = HashMap::new();
+    let mut taken: HashMap<(Collection, String), String> = HashMap::new();
     let mut outputs = Vec::new();
     for (collection, id) in selected {
         let Some((index, (w, h))) = locate(ws, collection, &id) else {
@@ -627,14 +609,14 @@ pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec
             u64::from(w) * u64::from(options.scale),
             u64::from(h) * u64::from(options.scale),
         );
-        let max_side = options.format.codec().max_side();
+        let max_side = options.format.encoder().max_side();
         if sw > max_side || sh > max_side {
             diagnostics.push(Diagnostic::at(
                 Code::RenderFormatSize,
                 id_pointer,
                 format!(
                     "scaled image {sw}x{sh} is too large for {} (at most {max_side} pixels per side)",
-                    options.format.codec().label()
+                    options.format.encoder().label()
                 ),
             ));
             continue;
@@ -643,7 +625,7 @@ pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec
             let resource = format!("/{collection}/{index}");
             match plan_animation(ws, collection, &id, options) {
                 Ok(seconds) => {
-                    if collection == "sequences" {
+                    if collection == Collection::Sequences {
                         let q = &ws.model.sequences[index];
                         let (num, den) = time::reduced(q.duration, u64::from(q.fps));
                         let own = Fraction { num, den };
@@ -704,22 +686,21 @@ pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec
                 continue;
             };
             match output.collection {
-                "sprites" => {
+                Collection::Sprites => {
                     sizes.sprite(ws, &output.id, format!("/sprites/{index}"));
                 }
-                "flipbooks" => {
+                Collection::Flipbooks => {
                     sizes.flipbook(ws, &output.id);
                 }
-                "panels" => sizes.panel(ws, index),
-                "timelines" => sizes.timeline(ws, index),
-                "scenes" => sizes.scene(ws, index),
-                "sequences" => {
+                Collection::Panels => sizes.panel(ws, index),
+                Collection::Timelines => sizes.timeline(ws, index),
+                Collection::Scenes => sizes.scene(ws, index),
+                Collection::Sequences => {
                     let scene = &ws.model.sequences[index].scene;
                     if let Some(k) = ws.model.scenes.iter().position(|s| &s.id == scene) {
                         sizes.scene(ws, k);
                     }
                 }
-                _ => {}
             }
             if options.scale > 1 {
                 let scale = u64::from(options.scale);
@@ -745,7 +726,7 @@ pub fn image(ws: &ResolvedWorksheet, output: &PlannedOutput, scale: u32) -> Imag
     render::resource(ws, output.collection, &output.id).upscale(scale)
 }
 
-/// Builds the manifest of a plan. `frames` is filled in by [`write`].
+/// Builds the manifest of a plan. `frames` is filled in by [`write()`].
 pub fn manifest(plan: &Plan, options: &RenderOptions) -> Manifest {
     let mut files: Vec<ManifestEntry> = plan.outputs.iter().map(manifest_entry).collect();
     files.sort_by(|a, b| a.id.cmp(&b.id));
@@ -773,7 +754,7 @@ fn write_frames(
     let frames = animation.exact_frames();
     // One color space for the whole collection, as in an animated file.
     let images: Vec<&Image> = frames.iter().map(|(image, _)| image).collect();
-    let encode = options.format.codec().stills(&images);
+    let encode = options.format.encoder().stills(&images);
     let ext = options.format.extension();
     let mut out = Vec::with_capacity(frames.len());
     // Frames are encoded in parallel, batch by batch, and written in order.
@@ -874,7 +855,7 @@ fn write_counted(
                     .expect("the export plan checked the time model");
                 let (bytes, frames) = options
                     .format
-                    .animation_codec()
+                    .animation_encoder()
                     .encode(&animation, options.scale)
                     .map_err(|source| RenderError::Encode {
                         pointer: output.pointer.clone(),
@@ -885,7 +866,7 @@ fn write_counted(
             }
             EntryKind::Static => {
                 let image = image(ws, output, options.scale);
-                options.format.codec().still(&image)
+                options.format.encoder().still(&image)
             }
         };
         counts.add(write_file(&options.output_path.join(&output.path), &bytes)?);

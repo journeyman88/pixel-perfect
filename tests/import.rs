@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use common::fixture;
 use images::{PngSpec, rgba_png, rgba_png_scaled, write_png};
 use pixel_perfect::Code;
+use pixel_perfect::codec;
 use pixel_perfect::edit::{self, Addition, Node};
 use pixel_perfect::import::{self, ImportError, ImportOptions, image};
 use pixel_perfect::input::{self, Format};
@@ -128,7 +129,7 @@ fn inserted(before: &str, after: &str) -> String {
 // ---------------------------------------------------------------- decoding
 
 fn decode(spec: &PngSpec) -> Result<Image, String> {
-    image::decode(&write_png(spec), 1 << 30)
+    codec::decode(&write_png(spec), 1 << 30)
 }
 
 #[test]
@@ -265,7 +266,7 @@ fn animated_png_and_jpeg_are_rejected() {
     spec.animated = true;
     assert!(decode(&spec).unwrap_err().contains("animated PNG"));
     let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0, 16, b'J', b'F', b'I', b'F'];
-    assert_eq!(image::decode(&jpeg, 1 << 30).unwrap_err(), "not a PNG file");
+    assert_eq!(codec::decode(&jpeg, 1 << 30).unwrap_err(), "not a PNG file");
 }
 
 // ------------------------------------------------------------- downscaling
@@ -273,7 +274,7 @@ fn animated_png_and_jpeg_are_rejected() {
 #[test]
 fn downscale_enlarged_image() {
     let small = Image::from_fn(16, 16, |x, y| Rgba([x as u8, y as u8, 0, 255]));
-    let big = image::decode(&rgba_png_scaled(&small, 4), 1 << 30).unwrap();
+    let big = codec::decode(&rgba_png_scaled(&small, 4), 1 << 30).unwrap();
     assert_eq!((big.width(), big.height()), (64, 64));
     assert_eq!(image::downscale(&big, 4).unwrap(), small);
     assert_eq!(image::downscale(&small, 1).unwrap(), small);
