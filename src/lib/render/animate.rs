@@ -13,13 +13,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rayon::prelude::*;
 
+use crate::common::Image;
 use crate::model::{
     Action, Collection, Element, ElementSource, Flipbook, Layer, Panel, Scene, Sequence, Timeline,
     Transform, Transition,
 };
-use crate::raster::{self, Image};
 use crate::render;
 use crate::render::compose::{self, Placed, find_panel, find_scene, is_animated_panel};
+use crate::render::transform;
 use crate::semantic::ResolvedWorksheet;
 use crate::time::{self, Exceeded, Periodic};
 
@@ -630,7 +631,7 @@ impl<'a> Needs<'a> {
 /// Frame `index` of `fb` on the flipbook canvas, from the sprite it shows.
 fn flipbook_frame_image(sprite: &Image, fb: &Flipbook, index: usize) -> Image {
     let frame = &fb.frames[index];
-    let image = raster::apply_all(sprite, &frame.transforms);
+    let image = transform::apply_all(sprite, &frame.transforms);
     compose::flatten(
         fb.width,
         fb.height,
@@ -777,7 +778,7 @@ fn transformed<'p>(source: Cow<'p, Image>, transforms: &[Transform]) -> Cow<'p, 
     if transforms.is_empty() {
         source
     } else {
-        Cow::Owned(raster::apply_all(&source, transforms))
+        Cow::Owned(transform::apply_all(&source, transforms))
     }
 }
 

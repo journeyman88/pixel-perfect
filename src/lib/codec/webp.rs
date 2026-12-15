@@ -12,8 +12,8 @@ use rayon::prelude::*;
 
 use crate::codec::delta::{self, Rect};
 use crate::codec::{AnimationEncoder, EncodeError, ImageEncoder, SharedEncoder};
+use crate::common::Image;
 use crate::error::Code;
-use crate::raster::Image;
 use crate::render::animate::{Animation, MAX_FRAMES};
 
 /// Largest width or height a `VP8L` bitstream can store (14 bits).

@@ -11,6 +11,8 @@ use std::fmt;
 
 use serde::Deserialize;
 
+use crate::common::Rgba;
+
 /// A collection of resources that can be exported: every list of the
 /// worksheet except `palettes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -104,49 +106,46 @@ pub struct Palette {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Color {
     pub char: char,
+    #[serde(deserialize_with = "rgba")]
     pub rgba: Rgba,
     pub description: Option<String>,
 }
 
-/// An 8-bit RGBA color. Alpha is authored as 0.0-1.0 and converted with
-/// `round_half_up(alpha * 255)`; it defaults to 255 (opaque).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
-#[serde(try_from = "Vec<serde_json::Number>")]
-pub struct Rgba(pub [u8; 4]);
-
-impl Rgba {
-    /// Converts an authored alpha (0.0-1.0) to 8 bits, rounding halves up.
-    ///
-    /// The small epsilon makes the result match the decimal value the author
-    /// wrote: `0.3 * 255` is `76.4999...` in binary floating point but `76.5`
-    /// in decimal, which rounds up to 77.
-    pub fn alpha_to_u8(alpha: f64) -> u8 {
-        (alpha.clamp(0.0, 1.0) * 255.0 + 0.5 + 1e-9)
-            .floor()
-            .min(255.0) as u8
-    }
+/// Converts an authored alpha (0.0-1.0) to 8 bits, rounding halves up.
+///
+/// The small epsilon makes the result match the decimal value the author
+/// wrote: `0.3 * 255` is `76.4999...` in binary floating point but `76.5`
+/// in decimal, which rounds up to 77.
+pub fn alpha_to_u8(alpha: f64) -> u8 {
+    (alpha.clamp(0.0, 1.0) * 255.0 + 0.5 + 1e-9)
+        .floor()
+        .min(255.0) as u8
 }
 
-impl TryFrom<Vec<serde_json::Number>> for Rgba {
-    type Error = String;
+/// Reads a color as authored: `[r, g, b]` or `[r, g, b, alpha]`, channels
+/// 0-255 and alpha 0.0-1.0 converted with [`alpha_to_u8`] (255, opaque, when
+/// left out).
+fn rgba<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Rgba, D::Error> {
+    let channels = Vec::<serde_json::Number>::deserialize(deserializer)?;
+    rgba_from_channels(&channels).map_err(serde::de::Error::custom)
+}
 
-    fn try_from(channels: Vec<serde_json::Number>) -> Result<Self, Self::Error> {
-        let channel = |i: usize| -> Result<u8, String> {
-            channels[i]
-                .as_u64()
-                .and_then(|v| u8::try_from(v).ok())
-                .ok_or_else(|| format!("channel {i} must be an integer 0-255"))
-        };
-        match channels.len() {
-            3 | 4 => {
-                let alpha = match channels.get(3) {
-                    Some(a) => Rgba::alpha_to_u8(a.as_f64().ok_or("alpha must be a number")?),
-                    None => 255,
-                };
-                Ok(Rgba([channel(0)?, channel(1)?, channel(2)?, alpha]))
-            }
-            n => Err(format!("rgba must have 3 or 4 channels, found {n}")),
+fn rgba_from_channels(channels: &[serde_json::Number]) -> Result<Rgba, String> {
+    let channel = |i: usize| -> Result<u8, String> {
+        channels[i]
+            .as_u64()
+            .and_then(|v| u8::try_from(v).ok())
+            .ok_or_else(|| format!("channel {i} must be an integer 0-255"))
+    };
+    match channels.len() {
+        3 | 4 => {
+            let alpha = match channels.get(3) {
+                Some(a) => alpha_to_u8(a.as_f64().ok_or("alpha must be a number")?),
+                None => 255,
+            };
+            Ok(Rgba([channel(0)?, channel(1)?, channel(2)?, alpha]))
         }
+        n => Err(format!("rgba must have 3 or 4 channels, found {n}")),
     }
 }
 

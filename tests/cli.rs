@@ -408,9 +408,9 @@ fn import_case(
     (dir, ws, png_path)
 }
 
-fn coin() -> pixel_perfect::raster::Image {
-    use pixel_perfect::model::Rgba;
-    pixel_perfect::raster::Image::from_fn(8, 8, |x, y| {
+fn coin() -> pixel_perfect::common::Image {
+    use pixel_perfect::common::Rgba;
+    pixel_perfect::common::Image::from_fn(8, 8, |x, y| {
         if (x + y) % 3 == 0 {
             Rgba([240, 190, 40, 255])
         } else {

@@ -8,8 +8,9 @@ mod common;
 
 use common::load;
 use pixel_perfect::ResolvedWorksheet;
-use pixel_perfect::model::{Axis, Collection, Rgba, Rotation, Transform};
-use pixel_perfect::raster::{Image, TRANSPARENT};
+use pixel_perfect::common::Rgba;
+use pixel_perfect::common::{Image, TRANSPARENT};
+use pixel_perfect::model::{Axis, Collection, Rotation, Transform};
 use pixel_perfect::render::animate::{self, Animation, ElementState, round_away, timeline_state};
 use pixel_perfect::render::compose;
 use pixel_perfect::time;

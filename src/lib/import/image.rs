@@ -3,7 +3,7 @@
 
 //! `--scale` downscaling of an imported image.
 
-use crate::raster::Image;
+use crate::common::Image;
 
 /// Treats `image` as an `n`x enlargement and returns the original: every
 /// aligned `n`x`n` block must be uniform and becomes one pixel.

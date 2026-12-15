@@ -8,8 +8,8 @@ mod images;
 
 use images::{chunk_data, chunks, decode, decode_apng, header};
 use pixel_perfect::codec::png::{self, ApngFrame, Encoding};
-use pixel_perfect::model::Rgba;
-use pixel_perfect::raster::{Image, TRANSPARENT};
+use pixel_perfect::common::Rgba;
+use pixel_perfect::common::{Image, TRANSPARENT};
 
 const R: Rgba = Rgba([255, 0, 0, 255]);
 const G: Rgba = Rgba([0, 255, 0, 255]);

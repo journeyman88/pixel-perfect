@@ -7,8 +7,10 @@
 mod images;
 
 use images::{img, rows};
-use pixel_perfect::model::{Axis, Rgba, Rotation, Transform};
-use pixel_perfect::raster::{Image, TRANSPARENT, apply, apply_all};
+use pixel_perfect::common::Rgba;
+use pixel_perfect::common::{Image, TRANSPARENT};
+use pixel_perfect::model::{Axis, Rotation, Transform};
+use pixel_perfect::render::transform::{apply, apply_all};
 
 fn flip(axis: Axis) -> Transform {
     Transform::Flip { axis }

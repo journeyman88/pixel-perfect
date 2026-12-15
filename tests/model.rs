@@ -6,7 +6,8 @@
 mod common;
 
 use common::{descriptions, fixture, full, load, strip_descriptions};
-use pixel_perfect::model::{Rgba, Transform, Transition};
+use pixel_perfect::common::Rgba;
+use pixel_perfect::model::{Transform, Transition, alpha_to_u8};
 
 #[test]
 fn every_valid_fixture_loads() {
@@ -20,13 +21,13 @@ fn every_valid_fixture_loads() {
 
 #[test]
 fn alpha_conversion() {
-    assert_eq!(Rgba::alpha_to_u8(0.0), 0);
-    assert_eq!(Rgba::alpha_to_u8(0.5), 128);
-    assert_eq!(Rgba::alpha_to_u8(1.0), 255);
+    assert_eq!(alpha_to_u8(0.0), 0);
+    assert_eq!(alpha_to_u8(0.5), 128);
+    assert_eq!(alpha_to_u8(1.0), 255);
     // Decimal halves round up even when binary floating point lands just below.
-    assert_eq!(Rgba::alpha_to_u8(0.3), 77);
-    assert_eq!(Rgba::alpha_to_u8(0.1), 26);
-    assert_eq!(Rgba::alpha_to_u8(0.6), 153);
+    assert_eq!(alpha_to_u8(0.3), 77);
+    assert_eq!(alpha_to_u8(0.1), 26);
+    assert_eq!(alpha_to_u8(0.6), 153);
 }
 
 #[test]

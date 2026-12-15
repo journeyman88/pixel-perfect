@@ -13,10 +13,11 @@ use std::process::Command;
 
 use common::assert_error;
 use pixel_perfect::codec::png::{self, Encoding};
+use pixel_perfect::common::Rgba;
+use pixel_perfect::common::TRANSPARENT;
 use pixel_perfect::export::{self, CleanSkipped, OutputFormat, RenderOptions};
 use pixel_perfect::manifest::{self, Problem};
-use pixel_perfect::model::{Collection, Rgba};
-use pixel_perfect::raster::TRANSPARENT;
+use pixel_perfect::model::Collection;
 use pixel_perfect::{Format, ResolvedWorksheet, render};
 use serde_json::{Value, json};
 

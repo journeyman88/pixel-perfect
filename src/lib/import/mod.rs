@@ -17,10 +17,10 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+use crate::common::Image;
 use crate::edit::{self, Addition, EditError, Node};
 use crate::error::{Code, Diagnostic, LoadError};
 use crate::input::{self, Format};
-use crate::raster::Image;
 use crate::{load_str, render};
 
 /// Default `--max-colors`.
@@ -313,7 +313,7 @@ pub fn run_with(options: &ImportOptions, editor: Editor) -> Result<Imported, Imp
     let colors = palette_entries.as_ref().map_or_else(
         || {
             let mut seen: Vec<_> = image.pixels().to_vec();
-            seen.retain(|p| *p != crate::raster::TRANSPARENT);
+            seen.retain(|p| *p != crate::common::TRANSPARENT);
             seen.sort_by_key(|p| p.0);
             seen.dedup();
             seen.len()
@@ -438,7 +438,7 @@ fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Rgba;
+    use crate::common::Rgba;
 
     #[test]
     fn pixel_check_catches_a_rendering_mismatch() {

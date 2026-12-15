@@ -4,8 +4,8 @@
 //! Differences between consecutive animation frames, so that encoders can
 //! write only the area that changes.
 
-use crate::model::Rgba;
-use crate::raster::{Image, TRANSPARENT};
+use crate::common::Rgba;
+use crate::common::{Image, TRANSPARENT};
 
 /// A rectangle of pixels: top-left corner and size, never empty.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -10,8 +10,9 @@
 use crate::model::Collection;
 pub mod animate;
 pub mod compose;
+pub mod transform;
 
-use crate::raster::{Image, TRANSPARENT};
+use crate::common::{Image, TRANSPARENT};
 use crate::resolve;
 use crate::semantic::ResolvedWorksheet;
 

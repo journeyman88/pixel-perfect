@@ -13,9 +13,9 @@ use rayon::prelude::*;
 
 use crate::codec::delta::{self, Rect};
 use crate::codec::{AnimationEncoder, EncodeError, ImageDecoder, ImageEncoder, SharedEncoder};
+use crate::common::Rgba;
+use crate::common::{Image, TRANSPARENT};
 use crate::error::Code;
-use crate::model::Rgba;
-use crate::raster::{Image, TRANSPARENT};
 use crate::render::animate::Animation;
 use crate::time;
 

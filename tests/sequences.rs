@@ -8,8 +8,8 @@ mod common;
 
 use common::load;
 use pixel_perfect::ResolvedWorksheet;
+use pixel_perfect::common::{Image, TRANSPARENT};
 use pixel_perfect::model::Collection;
-use pixel_perfect::raster::{Image, TRANSPARENT};
 use pixel_perfect::render::animate::{self, Animation, LayerState, sequence_state};
 use pixel_perfect::render::{self, compose};
 use serde_json::{Value, json};

@@ -6,8 +6,8 @@
 
 use std::io::Cursor;
 
-use pixel_perfect::model::Rgba;
-use pixel_perfect::raster::Image;
+use pixel_perfect::common::Image;
+use pixel_perfect::common::Rgba;
 
 /// A distinct opaque color per letter.
 pub fn letter(c: char) -> Rgba {

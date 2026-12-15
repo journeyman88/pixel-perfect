@@ -15,11 +15,12 @@ use rayon::prelude::*;
 
 use crate::cleanup::{self, Removal, RemoveFailure};
 use crate::codec::EncodeError;
+use crate::common::Image;
 use crate::error::{Code, Diagnostic, Location};
 use crate::manifest::{self, Problem};
 use crate::model::{Collection, ElementSource, Panel, Transform, Transition, split_pointer};
-use crate::raster::{self, Image};
 use crate::render::animate::{self, Animation, MAX_FRAMES};
+use crate::render::transform;
 use crate::semantic::ResolvedWorksheet;
 use crate::{render, time};
 
@@ -327,7 +328,7 @@ impl SizeCheck {
     /// Follows a transform chain from `size`, checking each step.
     fn chain(&mut self, mut size: (u32, u32), transforms: &[Transform], base: &str) -> (u32, u32) {
         for (t, transform) in transforms.iter().enumerate() {
-            size = raster::output_size(size, transform);
+            size = transform::output_size(size, transform);
             self.check(
                 format!("{base}/{t}"),
                 "the result of this transform",
