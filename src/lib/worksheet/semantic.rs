@@ -53,49 +53,97 @@ fn check_unique<'a>(
 /// Runs every semantic check on a schema-valid worksheet.
 pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
     let mut diagnostics = Vec::new();
+    check_unique_ids(&ws, &mut diagnostics);
+    let index = Indexes::new(&ws);
+    check_references(&ws, &index, &mut diagnostics);
+    check_timelines(&ws, &index, &mut diagnostics);
+    check_sequences(&ws, &index, &mut diagnostics);
+    check_palette_chars(&ws, &mut diagnostics);
+    let resolved_palettes = resolve::resolve_palettes(&ws, &index.palettes, &mut diagnostics);
+    let resolved_sprites =
+        resolve::resolve_sprites(&ws, &index.sprites, &resolved_palettes, &mut diagnostics);
+    check_declared_crops(&ws, &index, &resolved_sprites, &mut diagnostics);
+    check_exports(&ws, &index, &mut diagnostics);
+    if diagnostics.is_empty() {
+        Ok(ResolvedWorksheet {
+            model: ws,
+            palettes: resolved_palettes,
+            sprites: resolved_sprites,
+        })
+    } else {
+        Err(diagnostics)
+    }
+}
 
-    // Unique ids.
+/// The index of the first resource with each id, per collection.
+struct Indexes<'a> {
+    palettes: HashMap<&'a str, usize>,
+    sprites: HashMap<&'a str, usize>,
+    flipbooks: HashMap<&'a str, usize>,
+    panels: HashMap<&'a str, usize>,
+    timelines: HashMap<&'a str, usize>,
+    scenes: HashMap<&'a str, usize>,
+    sequences: HashMap<&'a str, usize>,
+}
+
+impl<'a> Indexes<'a> {
+    fn new(ws: &'a Worksheet) -> Self {
+        Indexes {
+            palettes: index_by_id(&ws.palettes, |p| p.id.as_str()),
+            sprites: index_by_id(&ws.sprites, |s| s.id.as_str()),
+            flipbooks: index_by_id(&ws.flipbooks, |f| f.id.as_str()),
+            panels: index_by_id(&ws.panels, |p| p.id.as_str()),
+            timelines: index_by_id(&ws.timelines, |t| t.id.as_str()),
+            scenes: index_by_id(&ws.scenes, |s| s.id.as_str()),
+            sequences: index_by_id(&ws.sequences, |s| s.id.as_str()),
+        }
+    }
+}
+
+/// Ids are unique in each collection, layer ids in each scene and element
+/// ids in each panel.
+fn check_unique_ids(ws: &Worksheet, diagnostics: &mut Vec<Diagnostic>) {
     check_unique(
         ws.palettes.iter().map(|p| p.id.as_str()),
         "palette",
         |i| format!("/palettes/{i}/id"),
-        &mut diagnostics,
+        diagnostics,
     );
     check_unique(
         ws.sprites.iter().map(|s| s.id.as_str()),
         "sprite",
         |i| format!("/sprites/{i}/id"),
-        &mut diagnostics,
+        diagnostics,
     );
     check_unique(
         ws.flipbooks.iter().map(|f| f.id.as_str()),
         "flipbook",
         |i| format!("/flipbooks/{i}/id"),
-        &mut diagnostics,
+        diagnostics,
     );
     check_unique(
         ws.panels.iter().map(|p| p.id.as_str()),
         "panel",
         |i| format!("/panels/{i}/id"),
-        &mut diagnostics,
+        diagnostics,
     );
     check_unique(
         ws.timelines.iter().map(|t| t.id.as_str()),
         "timeline",
         |i| format!("/timelines/{i}/id"),
-        &mut diagnostics,
+        diagnostics,
     );
     check_unique(
         ws.scenes.iter().map(|s| s.id.as_str()),
         "scene",
         |i| format!("/scenes/{i}/id"),
-        &mut diagnostics,
+        diagnostics,
     );
     check_unique(
         ws.sequences.iter().map(|s| s.id.as_str()),
         "sequence",
         |i| format!("/sequences/{i}/id"),
-        &mut diagnostics,
+        diagnostics,
     );
     for (i, scene) in ws.scenes.iter().enumerate() {
         let mut seen: HashMap<&str, usize> = HashMap::new();
@@ -136,16 +184,18 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
             }
         }
     }
+}
 
-    let palettes = index_by_id(&ws.palettes, |p| p.id.as_str());
-    let sprites = index_by_id(&ws.sprites, |s| s.id.as_str());
-    let flipbooks = index_by_id(&ws.flipbooks, |f| f.id.as_str());
-    let panels = index_by_id(&ws.panels, |p| p.id.as_str());
-    let timelines = index_by_id(&ws.timelines, |t| t.id.as_str());
-    let scenes = index_by_id(&ws.scenes, |s| s.id.as_str());
-    let sequences = index_by_id(&ws.sequences, |s| s.id.as_str());
-
-    // References.
+/// Every reference by id names an existing resource of the right collection.
+fn check_references(ws: &Worksheet, index: &Indexes, diagnostics: &mut Vec<Diagnostic>) {
+    let Indexes {
+        palettes,
+        sprites,
+        flipbooks,
+        panels,
+        timelines,
+        ..
+    } = index;
     let mut reference = |index: &HashMap<&str, usize>, kind: &str, id: &str, pointer: String| {
         if !index.contains_key(id) {
             diagnostics.push(Diagnostic::at(
@@ -157,21 +207,16 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
     };
     for (i, p) in ws.palettes.iter().enumerate() {
         if let Some(base) = &p.palette {
-            reference(
-                &palettes,
-                "palette",
-                base,
-                format!("/palettes/{i}/_palette"),
-            );
+            reference(palettes, "palette", base, format!("/palettes/{i}/_palette"));
         }
     }
     for (i, s) in ws.sprites.iter().enumerate() {
         if let Some(base) = &s.sprite {
-            reference(&sprites, "sprite", base, format!("/sprites/{i}/_sprite"));
+            reference(sprites, "sprite", base, format!("/sprites/{i}/_sprite"));
         }
         if let Some(palette) = &s.palette {
             reference(
-                &palettes,
+                palettes,
                 "palette",
                 palette,
                 format!("/sprites/{i}/_palette"),
@@ -181,7 +226,7 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
     for (i, f) in ws.flipbooks.iter().enumerate() {
         for (j, frame) in f.frames.iter().enumerate() {
             reference(
-                &sprites,
+                sprites,
                 "sprite",
                 &frame.sprite,
                 format!("/flipbooks/{i}/frames/{j}/_sprite"),
@@ -192,13 +237,13 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
         for (j, el) in p.elements.iter().enumerate() {
             match el.source() {
                 ElementSource::Sprite(s) => reference(
-                    &sprites,
+                    sprites,
                     "sprite",
                     s,
                     format!("/panels/{i}/elements/{j}/_sprite"),
                 ),
                 ElementSource::Flipbook(f) => reference(
-                    &flipbooks,
+                    flipbooks,
                     "flipbook",
                     f,
                     format!("/panels/{i}/elements/{j}/_flipbook"),
@@ -207,21 +252,16 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
         }
     }
     for (i, t) in ws.timelines.iter().enumerate() {
-        reference(&panels, "panel", &t.panel, format!("/timelines/{i}/_panel"));
+        reference(panels, "panel", &t.panel, format!("/timelines/{i}/_panel"));
     }
     for (i, s) in ws.scenes.iter().enumerate() {
         for (j, layer) in s.layers.iter().enumerate() {
             if let Some(p) = &layer.panel {
-                reference(
-                    &panels,
-                    "panel",
-                    p,
-                    format!("/scenes/{i}/layers/{j}/_panel"),
-                );
+                reference(panels, "panel", p, format!("/scenes/{i}/layers/{j}/_panel"));
             }
             if let Some(t) = &layer.timeline {
                 reference(
-                    &timelines,
+                    timelines,
                     "timeline",
                     t,
                     format!("/scenes/{i}/layers/{j}/_timeline"),
@@ -229,8 +269,16 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
             }
         }
     }
+}
+
+/// Timed changes of each timeline stay in range, and each transition targets
+/// an element of the timeline's panel (a flipbook, for `seekFlipbook`).
+fn check_timelines(ws: &Worksheet, index: &Indexes, diagnostics: &mut Vec<Diagnostic>) {
+    let Indexes {
+        flipbooks, panels, ..
+    } = index;
     for (i, t) in ws.timelines.iter().enumerate() {
-        check_transition_ranges(i, t, &mut diagnostics);
+        check_transition_ranges(i, t, diagnostics);
         let Some(&p) = panels.get(t.panel.as_str()) else {
             continue;
         };
@@ -275,9 +323,14 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
             }
         }
     }
+}
 
+/// Timed actions of each sequence stay in range, its scene exists, and each
+/// action targets a layer of that scene.
+fn check_sequences(ws: &Worksheet, index: &Indexes, diagnostics: &mut Vec<Diagnostic>) {
+    let scenes = &index.scenes;
     for (i, q) in ws.sequences.iter().enumerate() {
-        check_sequence_ranges(i, q, &mut diagnostics);
+        check_sequence_ranges(i, q, diagnostics);
         let Some(&sc) = scenes.get(q.scene.as_str()) else {
             diagnostics.push(Diagnostic::at(
                 Code::ReferenceUnknown,
@@ -298,8 +351,10 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
             }
         }
     }
+}
 
-    // Palettes: unique characters within one `colors` array, then inheritance.
+/// Characters are unique within one palette's `colors` array.
+fn check_palette_chars(ws: &Worksheet, diagnostics: &mut Vec<Diagnostic>) {
     for (i, p) in ws.palettes.iter().enumerate() {
         let mut seen: HashMap<char, usize> = HashMap::new();
         for (j, color) in p.colors.iter().enumerate() {
@@ -316,11 +371,19 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
             }
         }
     }
-    let resolved_palettes = resolve::resolve_palettes(&ws, &palettes, &mut diagnostics);
-    let resolved_sprites =
-        resolve::resolve_sprites(&ws, &sprites, &resolved_palettes, &mut diagnostics);
+}
 
-    // Crop bounds along declared transform chains.
+/// Crop bounds along declared transform chains: flipbook frames, panel
+/// elements, and timeline chains extended by `appendTransforms`.
+fn check_declared_crops(
+    ws: &Worksheet,
+    index: &Indexes,
+    resolved_sprites: &BTreeMap<String, ResolvedSprite>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let Indexes {
+        flipbooks, panels, ..
+    } = index;
     for (i, f) in ws.flipbooks.iter().enumerate() {
         for (j, frame) in f.frames.iter().enumerate() {
             if let Some(s) = resolved_sprites.get(&frame.sprite) {
@@ -328,7 +391,7 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
                     (s.width(), s.height()),
                     &frame.transforms,
                     &format!("/flipbooks/{i}/frames/{j}/transforms"),
-                    &mut diagnostics,
+                    diagnostics,
                 );
             }
         }
@@ -346,7 +409,7 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
                     size,
                     &el.transforms,
                     &format!("/panels/{i}/elements/{j}/transforms"),
-                    &mut diagnostics,
+                    diagnostics,
                 );
             }
         }
@@ -354,11 +417,22 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
 
     for (i, t) in ws.timelines.iter().enumerate() {
         if let Some(&p) = panels.get(t.panel.as_str()) {
-            check_appended_crops(i, t, &ws.panels[p], element_size, &mut diagnostics);
+            check_appended_crops(i, t, &ws.panels[p], element_size, diagnostics);
         }
     }
+}
 
-    // Export pointers.
+/// Every pointer of `exports` names an existing resource.
+fn check_exports(ws: &Worksheet, index: &Indexes, diagnostics: &mut Vec<Diagnostic>) {
+    let Indexes {
+        sprites,
+        flipbooks,
+        panels,
+        timelines,
+        scenes,
+        sequences,
+        ..
+    } = index;
     for (i, pointer) in ws.exports.iter().flatten().enumerate() {
         let found = split_pointer(pointer).is_some_and(|(collection, id)| match collection {
             Collection::Sprites => sprites.contains_key(id),
@@ -375,16 +449,6 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
                 format!("{pointer:?} does not resolve to an existing resource"),
             ));
         }
-    }
-
-    if diagnostics.is_empty() {
-        Ok(ResolvedWorksheet {
-            model: ws,
-            palettes: resolved_palettes,
-            sprites: resolved_sprites,
-        })
-    } else {
-        Err(diagnostics)
     }
 }
 

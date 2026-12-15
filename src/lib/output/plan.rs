@@ -331,8 +331,43 @@ fn seconds_text(f: &Fraction) -> String {
 pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec<Diagnostic>> {
     let mut diagnostics = Vec::new();
     let mut notices = Vec::new();
+    let mut names = Names {
+        safe_build: options.safe_build,
+        taken: HashMap::new(),
+    };
+    let mut outputs = Vec::new();
+    for (collection, id) in select(ws, options, &mut diagnostics) {
+        let Some((index, size)) = locate(ws, collection, &id) else {
+            continue; // unreachable after validation
+        };
+        match plan_output(
+            ws,
+            options,
+            (collection, index, id),
+            size,
+            &mut names,
+            &mut notices,
+        ) {
+            Ok(output) => outputs.push(output),
+            Err(diagnostic) => diagnostics.push(diagnostic),
+        }
+    }
+    diagnostics.extend(check_sizes(ws, &outputs, options));
+    if diagnostics.is_empty() {
+        Ok(Plan { outputs, notices })
+    } else {
+        Err(diagnostics)
+    }
+}
 
-    // Selection: (collection, id). Every collection is exportable.
+/// The resources to export, as `(collection, id)`: the `--id` pointers, or
+/// the worksheet's `exports`, or every resource. Every collection is
+/// exportable. An `--id` that names no resource is reported.
+fn select(
+    ws: &ResolvedWorksheet,
+    options: &RenderOptions,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<(Collection, String)> {
     let mut selected: Vec<(Collection, String)> = Vec::new();
     match (&options.ids, &ws.model.exports) {
         (Some(ids), _) => {
@@ -374,163 +409,207 @@ pub fn plan(ws: &ResolvedWorksheet, options: &RenderOptions) -> Result<Plan, Vec
         }
     }
 
-    // Names.
+    selected
+}
+
+/// Plans the output of resource `id`, at `index` in `collection`, whose size
+/// before scaling is `size`: its file name, its size after scaling and, if it
+/// is animated, its loop. Returns the first problem found.
+fn plan_output(
+    ws: &ResolvedWorksheet,
+    options: &RenderOptions,
+    (collection, index, id): (Collection, usize, String),
+    size: (u32, u32),
+    names: &mut Names,
+    notices: &mut Vec<Notice>,
+) -> Result<PlannedOutput, Diagnostic> {
+    let id_pointer = format!("/{collection}/{index}/id");
+    let name = names.claim(collection, &id, &id_pointer)?;
+    let (width, height) = scaled_size(size, options, &id_pointer)?;
+    let loop_seconds = loop_seconds(ws, (collection, index, &id), options, notices)?;
+    let kind = match (loop_seconds.is_some(), options.single_frames) {
+        (false, _) => EntryKind::Static,
+        (true, false) => EntryKind::Animation,
+        (true, true) => EntryKind::FrameCollection,
+    };
     let ext = options.format.extension();
-    let mut taken: HashMap<(Collection, String), String> = HashMap::new();
-    let mut outputs = Vec::new();
-    for (collection, id) in selected {
-        let Some((index, (w, h))) = locate(ws, collection, &id) else {
-            continue; // unreachable after validation
-        };
-        let id_pointer = format!("/{collection}/{index}/id");
-        let (name, key) = if options.safe_build {
-            let hash = id_hash(&id);
+    Ok(PlannedOutput {
+        pointer: format!("/{collection}/{id}"),
+        collection,
+        kind,
+        path: match kind {
+            EntryKind::FrameCollection => format!("{collection}/{name}"),
+            _ => format!("{collection}/{name}.{ext}"),
+        },
+        id,
+        width,
+        height,
+        loop_seconds,
+    })
+}
+
+/// The file names given so far, to find ids whose files would collide.
+struct Names {
+    /// Name files by the hash of their id (`--safe-build`).
+    safe_build: bool,
+    /// The id that took each `(collection, key)`: the hash, or the lowercase
+    /// id, since file systems may ignore case.
+    taken: HashMap<(Collection, String), String>,
+}
+
+impl Names {
+    /// The file name (without extension) of `id` in `collection`, or why it
+    /// cannot have one. `id_pointer` locates the id in the worksheet.
+    fn claim(
+        &mut self,
+        collection: Collection,
+        id: &str,
+        id_pointer: &str,
+    ) -> Result<String, Diagnostic> {
+        let (name, key) = if self.safe_build {
+            let hash = id_hash(id);
             (hash.clone(), hash)
         } else {
-            if let Some(problem) = file_name_problem(&id) {
-                diagnostics.push(Diagnostic::at(
+            if let Some(problem) = file_name_problem(id) {
+                return Err(Diagnostic::at(
                     Code::RenderUnsafeId,
                     id_pointer,
                     format!("id {id:?} {problem}; use --safe-build to name files by hash"),
                 ));
-                continue;
             }
-            (id.clone(), id.to_lowercase())
+            (id.to_owned(), id.to_lowercase())
         };
-        if let Some(other) = taken.get(&(collection, key.clone())) {
-            let reason = if options.safe_build {
+        if let Some(other) = self.taken.get(&(collection, key.clone())) {
+            let reason = if self.safe_build {
                 "has the same hash as"
             } else {
                 "differs only by letter case from"
             };
-            diagnostics.push(Diagnostic::at(
+            return Err(Diagnostic::at(
                 Code::RenderIdCollision,
                 id_pointer,
                 format!(
                     "id {id:?} {reason} {other:?}; their files would collide{}",
-                    if options.safe_build {
+                    if self.safe_build {
                         ""
                     } else {
                         " (use --safe-build)"
                     }
                 ),
             ));
-            continue;
         }
-        taken.insert((collection, key), id.clone());
+        self.taken.insert((collection, key), id.to_owned());
+        Ok(name)
+    }
+}
 
-        let (sw, sh) = (
-            u64::from(w) * u64::from(options.scale),
-            u64::from(h) * u64::from(options.scale),
-        );
-        let max_side = options.format.encoder().max_side();
-        if sw > max_side || sh > max_side {
-            diagnostics.push(Diagnostic::at(
-                Code::RenderFormatSize,
-                id_pointer,
-                format!(
-                    "scaled image {sw}x{sh} is too large for {} (at most {max_side} pixels per side)",
-                    options.format.encoder().label()
+/// The size after `--scale` of an image of `(w, h)`, if the format can store
+/// it.
+fn scaled_size(
+    (w, h): (u32, u32),
+    options: &RenderOptions,
+    id_pointer: &str,
+) -> Result<(u32, u32), Diagnostic> {
+    let (sw, sh) = (
+        u64::from(w) * u64::from(options.scale),
+        u64::from(h) * u64::from(options.scale),
+    );
+    let max_side = options.format.encoder().max_side();
+    if sw > max_side || sh > max_side {
+        return Err(Diagnostic::at(
+            Code::RenderFormatSize,
+            id_pointer,
+            format!(
+                "scaled image {sw}x{sh} is too large for {} (at most {max_side} pixels per side)",
+                options.format.encoder().label()
+            ),
+        ));
+    }
+    Ok((sw as u32, sh as u32))
+}
+
+/// The loop length of resource `id` if it is animated, once its time model
+/// is checked (see [`plan_animation`]). A sequence that loops longer than its
+/// own duration, because of its animated layers, adds a notice.
+fn loop_seconds(
+    ws: &ResolvedWorksheet,
+    (collection, index, id): (Collection, usize, &str),
+    options: &RenderOptions,
+    notices: &mut Vec<Notice>,
+) -> Result<Option<Fraction>, Diagnostic> {
+    if !animate::is_animated(ws, collection, id) {
+        return Ok(None);
+    }
+    let resource = format!("/{collection}/{index}");
+    let seconds = plan_animation(ws, collection, id, options)
+        .map_err(|(code, message)| Diagnostic::at(code, resource.clone(), message))?;
+    if collection == Collection::Sequences {
+        let q = &ws.model.sequences[index];
+        let (num, den) = reduced(q.duration, u64::from(q.fps));
+        let own = Fraction { num, den };
+        if own != seconds {
+            let mut data = serde_json::Map::new();
+            data.insert("loop".into(), serde_json::json!(seconds));
+            data.insert("duration".into(), serde_json::json!(own));
+            notices.push(Notice {
+                code: Code::SequenceLongerLoop,
+                pointer: resource,
+                message: format!(
+                    "/sequences/{id} loops every {} s (its own duration is {} s) because of its animated layers",
+                    seconds_text(&seconds),
+                    seconds_text(&own)
                 ),
-            ));
+                data,
+            });
+        }
+    }
+    Ok(Some(seconds))
+}
+
+/// With `--max-image-size`, checks every image built to render `outputs`
+/// (see [`SizeCheck`]), and the final images after `--scale`.
+fn check_sizes(
+    ws: &ResolvedWorksheet,
+    outputs: &[PlannedOutput],
+    options: &RenderOptions,
+) -> Vec<Diagnostic> {
+    let Some(limit) = options.max_image_size else {
+        return Vec::new();
+    };
+    let mut sizes = SizeCheck {
+        limit,
+        diagnostics: Vec::new(),
+        reported: HashSet::new(),
+    };
+    for output in outputs {
+        let Some((index, (w, h))) = locate(ws, output.collection, &output.id) else {
             continue;
-        }
-        let loop_seconds = if animate::is_animated(ws, collection, &id) {
-            let resource = format!("/{collection}/{index}");
-            match plan_animation(ws, collection, &id, options) {
-                Ok(seconds) => {
-                    if collection == Collection::Sequences {
-                        let q = &ws.model.sequences[index];
-                        let (num, den) = reduced(q.duration, u64::from(q.fps));
-                        let own = Fraction { num, den };
-                        if own != seconds {
-                            let mut data = serde_json::Map::new();
-                            data.insert("loop".into(), serde_json::json!(seconds));
-                            data.insert("duration".into(), serde_json::json!(own));
-                            notices.push(Notice {
-                                code: Code::SequenceLongerLoop,
-                                pointer: resource.clone(),
-                                message: format!(
-                                    "/sequences/{id} loops every {} s (its own duration is {} s) because of its animated layers",
-                                    seconds_text(&seconds),
-                                    seconds_text(&own)
-                                ),
-                                data,
-                            });
-                        }
-                    }
-                    Some(seconds)
-                }
-                Err((code, message)) => {
-                    diagnostics.push(Diagnostic::at(code, resource, message));
-                    continue;
-                }
+        };
+        match output.collection {
+            Collection::Sprites => {
+                sizes.sprite(ws, &output.id, format!("/sprites/{index}"));
             }
-        } else {
-            None
-        };
-        let kind = match (loop_seconds.is_some(), options.single_frames) {
-            (false, _) => EntryKind::Static,
-            (true, false) => EntryKind::Animation,
-            (true, true) => EntryKind::FrameCollection,
-        };
-        outputs.push(PlannedOutput {
-            pointer: format!("/{collection}/{id}"),
-            collection,
-            kind,
-            path: match kind {
-                EntryKind::FrameCollection => format!("{collection}/{name}"),
-                _ => format!("{collection}/{name}.{ext}"),
-            },
-            id,
-            width: sw as u32,
-            height: sh as u32,
-            loop_seconds,
-        });
-    }
-
-    if let Some(limit) = options.max_image_size {
-        let mut sizes = SizeCheck {
-            limit,
-            diagnostics: Vec::new(),
-            reported: HashSet::new(),
-        };
-        for output in &outputs {
-            let Some((index, (w, h))) = locate(ws, output.collection, &output.id) else {
-                continue;
-            };
-            match output.collection {
-                Collection::Sprites => {
-                    sizes.sprite(ws, &output.id, format!("/sprites/{index}"));
-                }
-                Collection::Flipbooks => {
-                    sizes.flipbook(ws, &output.id);
-                }
-                Collection::Panels => sizes.panel(ws, index),
-                Collection::Timelines => sizes.timeline(ws, index),
-                Collection::Scenes => sizes.scene(ws, index),
-                Collection::Sequences => {
-                    let scene = &ws.model.sequences[index].scene;
-                    if let Some(k) = ws.model.scenes.iter().position(|s| &s.id == scene) {
-                        sizes.scene(ws, k);
-                    }
-                }
+            Collection::Flipbooks => {
+                sizes.flipbook(ws, &output.id);
             }
-            if options.scale > 1 {
-                let scale = u64::from(options.scale);
-                sizes.check(
-                    format!("/{}/{index}", output.collection),
-                    &format!("the image after --scale {}", options.scale),
-                    (u64::from(w) * scale, u64::from(h) * scale),
-                );
+            Collection::Panels => sizes.panel(ws, index),
+            Collection::Timelines => sizes.timeline(ws, index),
+            Collection::Scenes => sizes.scene(ws, index),
+            Collection::Sequences => {
+                let scene = &ws.model.sequences[index].scene;
+                if let Some(k) = ws.model.scenes.iter().position(|s| &s.id == scene) {
+                    sizes.scene(ws, k);
+                }
             }
         }
-        diagnostics.extend(sizes.diagnostics);
+        if options.scale > 1 {
+            let scale = u64::from(options.scale);
+            sizes.check(
+                format!("/{}/{index}", output.collection),
+                &format!("the image after --scale {}", options.scale),
+                (u64::from(w) * scale, u64::from(h) * scale),
+            );
+        }
     }
-
-    if diagnostics.is_empty() {
-        Ok(Plan { outputs, notices })
-    } else {
-        Err(diagnostics)
-    }
+    sizes.diagnostics
 }
