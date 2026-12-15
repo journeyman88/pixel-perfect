@@ -10,7 +10,7 @@ use common::load;
 use pixel_perfect::ResolvedWorksheet;
 use pixel_perfect::animate::{self, Animation, ElementState, round_away, timeline_state};
 use pixel_perfect::compose;
-use pixel_perfect::model::{Axis, Rgba, Rotation, Transform};
+use pixel_perfect::model::{Axis, Collection, Rgba, Rotation, Transform};
 use pixel_perfect::raster::{Image, TRANSPARENT};
 use pixel_perfect::time;
 use serde_json::{Value, json};
@@ -66,7 +66,7 @@ fn show(image: &Image) -> Vec<String> {
 }
 
 /// Frames of a resource as (rows joined by `/`, ticks).
-fn frames(ws: &ResolvedWorksheet, collection: &str, id: &str) -> Vec<(String, u64)> {
+fn frames(ws: &ResolvedWorksheet, collection: Collection, id: &str) -> Vec<(String, u64)> {
     Animation::new(ws, collection, id)
         .unwrap()
         .frames()
@@ -79,7 +79,7 @@ fn f(rows: &str, ticks: u64) -> (String, u64) {
     (rows.to_owned(), ticks)
 }
 
-fn anim<'a>(ws: &'a ResolvedWorksheet, collection: &str, id: &str) -> Animation<'a> {
+fn anim<'a>(ws: &'a ResolvedWorksheet, collection: Collection, id: &str) -> Animation<'a> {
     Animation::new(ws, collection, id).unwrap()
 }
 
@@ -129,7 +129,7 @@ fn two_rates() {
             "transitions": [{ "kind": "moveToZ", "_element": "e", "value": 0, "at": 0 }] }],
         "scenes": [{ "id": "s", "width": 1, "height": 1, "layers": [{ "_timeline": "tl", "coordinates": [0, 0] }] }]
     }));
-    let a = anim(&ws, "scenes", "s");
+    let a = anim(&ws, Collection::Scenes, "s");
     assert_eq!(a.clock, 24);
     assert_eq!(a.clock / 12, 2, "timeline frame-unit");
     assert_eq!(a.clock / 8, 3, "flipbook frame-unit");
@@ -139,7 +139,7 @@ fn two_rates() {
 #[test]
 fn single_rate() {
     let ws = sheet(json!({ "flipbooks": [flipbook("fb", 10, &[("a", 1)])] }));
-    assert_eq!(anim(&ws, "flipbooks", "fb").clock, 10);
+    assert_eq!(anim(&ws, Collection::Flipbooks, "fb").clock, 10);
 }
 
 #[test]
@@ -156,7 +156,7 @@ fn clock_overflow_is_an_error() {
         ] }]
     }));
     assert_eq!(
-        Animation::new(&ws, "scenes", "s").unwrap_err(),
+        Animation::new(&ws, Collection::Scenes, "s").unwrap_err(),
         animate::TimeError::TooLong
     );
 }
@@ -171,7 +171,7 @@ fn panel_with_two_flipbooks() {
             { "_flipbook": "f4", "coordinates": [0, 0] }, { "_flipbook": "f6", "coordinates": [1, 0] }
         ] }]
     }));
-    let a = anim(&ws, "panels", "x");
+    let a = anim(&ws, Collection::Panels, "x");
     assert_eq!((a.loop_len, a.clock), (12, 10), "1.2 s");
 }
 
@@ -195,7 +195,7 @@ fn scene_with_a_timeline_and_an_animated_panel() {
         { "_timeline": "tl", "coordinates": [0, 0] },
         { "_panel": "anim", "coordinates": [0, 0] }
     ]));
-    let a = anim(&ws, "scenes", "s");
+    let a = anim(&ws, Collection::Scenes, "s");
     assert_eq!(a.clock, 20);
     assert_eq!(a.loop_len, 6 * 20);
 }
@@ -206,7 +206,7 @@ fn static_layer_does_not_count() {
         { "_panel": "still", "coordinates": [0, 0] },
         { "_timeline": "tl", "coordinates": [0, 0] }
     ]));
-    let a = anim(&ws, "scenes", "s");
+    let a = anim(&ws, Collection::Scenes, "s");
     assert_eq!(a.loop_len, 2 * a.clock);
 }
 
@@ -215,7 +215,7 @@ fn static_layer_does_not_count() {
 #[test]
 fn change_ticks_of_a_flipbook() {
     let ws = sheet(json!({ "flipbooks": [flipbook("fb", 10, &[("a", 2), ("b", 1)])] }));
-    let a = anim(&ws, "flipbooks", "fb");
+    let a = anim(&ws, Collection::Flipbooks, "fb");
     assert_eq!(a.change_ticks(100), Ok(vec![0, 2]));
     assert_eq!(a.loop_len, 3);
 }
@@ -231,7 +231,7 @@ fn change_ticks_of_set_visible() {
         json!([]),
     );
     assert_eq!(
-        anim(&ws, "timelines", "tl").change_ticks(100),
+        anim(&ws, Collection::Timelines, "tl").change_ticks(100),
         Ok(vec![0, 5])
     );
 }
@@ -247,7 +247,7 @@ fn change_ticks_of_move_to() {
         json!([]),
     );
     assert_eq!(
-        anim(&ws, "timelines", "tl").change_ticks(100),
+        anim(&ws, Collection::Timelines, "tl").change_ticks(100),
         Ok(vec![0, 3, 4, 5])
     );
 }
@@ -264,7 +264,7 @@ fn coprime_panel() -> ResolvedWorksheet {
 #[test]
 fn change_ticks_at_coprime_rates() {
     let ws = coprime_panel();
-    let a = anim(&ws, "panels", "x");
+    let a = anim(&ws, Collection::Panels, "x");
     assert_eq!((a.clock, a.loop_len), (6, 12));
     assert_eq!(a.change_ticks(100), Ok(vec![0, 2, 3, 4, 6, 8, 9, 10]));
 }
@@ -273,7 +273,7 @@ fn change_ticks_at_coprime_rates() {
 fn change_ticks_stop_early() {
     let ws = coprime_panel();
     assert_eq!(
-        anim(&ws, "panels", "x").change_ticks(3),
+        anim(&ws, Collection::Panels, "x").change_ticks(3),
         Err(time::Exceeded)
     );
 }
@@ -307,7 +307,7 @@ fn nested_coprime_rates_can_overflow_the_denominator() {
             { "_timeline": "tl", "coordinates": [0, 0] }, { "_panel": "p", "coordinates": [0, 0] }
         ] }]
     }));
-    let a = anim(&ws, "scenes", "s");
+    let a = anim(&ws, Collection::Scenes, "s");
     assert_eq!(a.clock, 716_539);
     let ticks = a.change_ticks(1_000_000).unwrap();
     assert!(a.delay_overflow(&ticks).is_some());
@@ -318,8 +318,11 @@ fn nested_coprime_rates_can_overflow_the_denominator() {
 #[test]
 fn frame_durations() {
     let ws = sheet(json!({ "flipbooks": [flipbook("fb", 10, &[("a", 2), ("b", 1)])] }));
-    assert_eq!(frames(&ws, "flipbooks", "fb"), vec![f("A", 2), f("B", 1)]);
-    assert_eq!(anim(&ws, "flipbooks", "fb").clock, 10);
+    assert_eq!(
+        frames(&ws, Collection::Flipbooks, "fb"),
+        vec![f("A", 2), f("B", 1)]
+    );
+    assert_eq!(anim(&ws, Collection::Flipbooks, "fb").clock, 10);
 }
 
 #[test]
@@ -329,7 +332,7 @@ fn frame_clipped_to_the_canvas() {
         "frames": [{ "_sprite": "ab", "coordinates": [1, 0], "duration": 1 }] }] }),
     );
     assert_eq!(
-        show(&anim(&ws, "flipbooks", "fb").render_at(0)),
+        show(&anim(&ws, Collection::Flipbooks, "fb").render_at(0)),
         [".A", ".."]
     );
 }
@@ -340,7 +343,10 @@ fn frame_transforms() {
         json!({ "flipbooks": [{ "id": "fb", "width": 2, "height": 1, "fps": 1,
         "frames": [{ "_sprite": "ab", "coordinates": [0, 0], "duration": 1, "transforms": [{ "kind": "flip", "axis": "x" }] }] }] }),
     );
-    assert_eq!(show(&anim(&ws, "flipbooks", "fb").render_at(0)), ["BA"]);
+    assert_eq!(
+        show(&anim(&ws, Collection::Flipbooks, "fb").render_at(0)),
+        ["BA"]
+    );
 }
 
 #[test]
@@ -359,13 +365,16 @@ fn element_plays_its_own_rate() {
         "flipbooks": [flipbook("fb", 4, &[("a", 1), ("b", 1)])],
         "panels": [{ "id": "x", "width": 1, "height": 1, "elements": [{ "_flipbook": "fb", "coordinates": [0, 0] }] }]
     }));
-    let a = anim(&ws, "panels", "x");
+    let a = anim(&ws, Collection::Panels, "x");
     assert_eq!(
         (a.clock, a.loop_len),
         (4, 2),
         "0.25 s per frame, 0.5 s loop"
     );
-    assert_eq!(frames(&ws, "panels", "x"), vec![f("A", 1), f("B", 1)]);
+    assert_eq!(
+        frames(&ws, Collection::Panels, "x"),
+        vec![f("A", 1), f("B", 1)]
+    );
 }
 
 #[test]
@@ -377,7 +386,10 @@ fn element_transforms_apply_to_the_canvas() {
             { "_flipbook": "fb", "coordinates": [0, 0], "transforms": [{ "kind": "crop", "area": [0, 1, 2, 1] }] }
         ] }]
     }));
-    assert_eq!(show(&anim(&ws, "panels", "x").render_at(0)), ["AB"]);
+    assert_eq!(
+        show(&anim(&ws, Collection::Panels, "x").render_at(0)),
+        ["AB"]
+    );
 }
 
 #[test]
@@ -388,7 +400,10 @@ fn tiled_flipbook_element() {
             { "_flipbook": "fb", "coordinates": [0, 0], "transforms": [{ "kind": "tile", "width": 3, "height": 1 }] }
         ] }]
     }));
-    assert_eq!(frames(&ws, "panels", "x"), vec![f("AAA", 1), f("BBB", 1)]);
+    assert_eq!(
+        frames(&ws, Collection::Panels, "x"),
+        vec![f("AAA", 1), f("BBB", 1)]
+    );
 }
 
 // Timeline evaluation
@@ -403,8 +418,11 @@ fn loop_restarts_from_the_panel() {
         json!([{ "kind": "setVisible", "_element": "hero", "value": false, "at": 5 }]),
         json!([]),
     );
-    assert_eq!(frames(&ws, "timelines", "tl"), vec![f("A", 5), f(".", 5)]);
-    let a = anim(&ws, "timelines", "tl");
+    assert_eq!(
+        frames(&ws, Collection::Timelines, "tl"),
+        vec![f("A", 5), f(".", 5)]
+    );
+    let a = anim(&ws, Collection::Timelines, "tl");
     assert_eq!(a.render_at(10), a.render_at(0));
 }
 
@@ -418,7 +436,10 @@ fn flipbook_faster_than_the_timeline() {
         json!([{ "kind": "moveToZ", "_element": "e", "value": 0, "at": 0 }]),
         json!([flipbook("fb", 10, &[("a", 1), ("b", 1)])]),
     );
-    assert_eq!(frames(&ws, "timelines", "tl"), vec![f("A", 1), f("B", 1)]);
+    assert_eq!(
+        frames(&ws, Collection::Timelines, "tl"),
+        vec![f("A", 1), f("B", 1)]
+    );
 }
 
 // Instant transitions
@@ -573,7 +594,7 @@ fn seek_sheet(element: Value, transitions: Value) -> ResolvedWorksheet {
 }
 
 fn shown_at(ws: &ResolvedWorksheet, tick: u64) -> String {
-    show(&anim(ws, "timelines", "tl").render_at(tick)).join("/")
+    show(&anim(ws, Collection::Timelines, "tl").render_at(tick)).join("/")
 }
 
 #[test]
@@ -587,7 +608,7 @@ fn phase_reset_at_loop() {
         json!([flipbook("fb", 10, &[("a", 2), ("b", 2), ("c", 2)])]),
     );
     assert_eq!(
-        frames(&ws, "timelines", "tl"),
+        frames(&ws, Collection::Timelines, "tl"),
         vec![f("A", 2), f("B", 2), f("C", 1)]
     );
     assert_eq!(shown_at(&ws, 5), "A");
@@ -641,11 +662,11 @@ fn seek_ticks_are_change_ticks() {
     );
     // Phase from 0: boundaries 2; seek at 3 to B (unit 2): boundaries 3+2=5 (C), 3+4=7 (A), 3+6=9 (B).
     assert_eq!(
-        anim(&ws, "timelines", "tl").change_ticks(100),
+        anim(&ws, Collection::Timelines, "tl").change_ticks(100),
         Ok(vec![0, 2, 3, 5, 7, 9])
     );
     assert_eq!(
-        frames(&ws, "timelines", "tl"),
+        frames(&ws, Collection::Timelines, "tl"),
         vec![f("A", 2), f("B", 3), f("C", 2), f("A", 2), f("B", 1)]
     );
 }
@@ -667,7 +688,7 @@ fn layers_loop_independently() {
             { "_timeline": "t1", "coordinates": [0, 0] }, { "_timeline": "t2", "coordinates": [0, 1] }
         ] }]
     }));
-    let a = anim(&ws, "scenes", "s");
+    let a = anim(&ws, Collection::Scenes, "s");
     assert_eq!((a.clock, a.loop_len), (2, 12));
     // 4.5 s = tick 9: t1 at 0.5 s (unit 1), t2 at 1.5 s (unit 3).
     assert_eq!(show(&a.render_at(9)), [".A....", "...B.."]);
@@ -692,7 +713,7 @@ fn frames_use_the_static_rules() {
         ]
     }));
     assert_eq!(
-        anim(&ws, "panels", "animated").render_at(1),
+        anim(&ws, Collection::Panels, "animated").render_at(1),
         compose::panel(&ws, "still")
     );
 }
@@ -712,8 +733,8 @@ fn timeline_layer_flattened_as_a_group() {
             { "_panel": "bg", "coordinates": [0, 0] }, { "_timeline": "tl", "coordinates": [0, 0], "zIndex": 1 }
         ] }]
     }));
-    let scene = anim(&ws, "scenes", "s");
-    let timeline = anim(&ws, "timelines", "tl");
+    let scene = anim(&ws, Collection::Scenes, "s");
+    let timeline = anim(&ws, Collection::Timelines, "tl");
     for tick in 0..2 {
         let mut expected = compose::panel(&ws, "bg");
         compose::draw(&mut expected, &timeline.render_at(tick), 0, 0);
@@ -731,8 +752,8 @@ fn timeline_over_a_static_panel() {
         json!([{ "kind": "moveToZ", "_element": "hero", "value": 3, "at": 2 }]),
         json!([]),
     );
-    assert!(animate::is_animated(&ws, "timelines", "tl"));
-    assert_eq!(frames(&ws, "timelines", "tl"), vec![f("A", 10)]);
+    assert!(animate::is_animated(&ws, Collection::Timelines, "tl"));
+    assert_eq!(frames(&ws, Collection::Timelines, "tl"), vec![f("A", 10)]);
 }
 
 // Frame sequence
@@ -747,7 +768,7 @@ fn merged_still_frames() {
         json!([{ "kind": "setVisible", "_element": "hero", "value": false, "at": 5 }]),
         json!([]),
     );
-    assert_eq!(frames(&ws, "timelines", "tl").len(), 2);
+    assert_eq!(frames(&ws, Collection::Timelines, "tl").len(), 2);
 }
 
 #[test]
@@ -760,19 +781,19 @@ fn change_hidden_by_clipping() {
         json!([{ "kind": "setVisible", "_element": "hero", "value": true, "at": 5 }]),
         json!([]),
     );
-    assert_eq!(frames(&ws, "timelines", "tl"), vec![f(".", 10)]);
+    assert_eq!(frames(&ws, Collection::Timelines, "tl"), vec![f(".", 10)]);
 }
 
 #[test]
 fn durations_sum_to_the_loop() {
     let ws = coprime_panel();
-    let a = anim(&ws, "panels", "x");
+    let a = anim(&ws, Collection::Panels, "x");
     let total: u64 = a.frames().iter().map(|(_, t)| t).sum();
     assert_eq!(total, a.loop_len);
     let ws = layered_scene(json!([
         { "_timeline": "tl", "coordinates": [0, 0] }, { "_panel": "anim", "coordinates": [0, 0] }
     ]));
-    let a = anim(&ws, "scenes", "s");
+    let a = anim(&ws, Collection::Scenes, "s");
     let total: u64 = a.frames().iter().map(|(_, t)| t).sum();
     assert_eq!(total, a.loop_len);
 }
@@ -793,7 +814,7 @@ fn submillisecond() -> ResolvedWorksheet {
 #[test]
 fn submillisecond_frame_is_dropped_and_neighbours_merge() {
     let ws = submillisecond();
-    let a = Animation::new(&ws, "panels", "pixel").unwrap();
+    let a = Animation::new(&ws, Collection::Panels, "pixel").unwrap();
     assert_eq!(a.clock, 9900);
     // Ticks 99 to 100 show blue, from 10.0 ms to 10.1 ms.
     assert_eq!(pixel(&a.render_at(99)), BLUE);
@@ -818,7 +839,7 @@ fn ms_frames_of_thirds() {
     let ws = sheet(json!({
         "flipbooks": [flipbook("fb", 3, &[("a", 1), ("b", 1), ("a", 1)])]
     }));
-    let a = Animation::new(&ws, "flipbooks", "fb").unwrap();
+    let a = Animation::new(&ws, Collection::Flipbooks, "fb").unwrap();
     let durations: Vec<u128> = a.ms_frames().iter().map(|(_, d)| *d).collect();
     assert_eq!(durations, [333, 334, 333]);
 }
@@ -826,7 +847,7 @@ fn ms_frames_of_thirds() {
 #[test]
 fn ms_frame_bound_counts_split_parts() {
     let ws = submillisecond();
-    let a = Animation::new(&ws, "panels", "pixel").unwrap();
+    let a = Animation::new(&ws, Collection::Panels, "pixel").unwrap();
     let ticks = a.change_ticks(animate::MAX_FRAMES).unwrap();
     let nonzero = a.ms_frame_bound(&ticks, u128::MAX);
     assert!(nonzero >= a.ms_frames().len() as u128);
@@ -838,7 +859,7 @@ fn ms_frame_bound_counts_split_parts() {
 
 /// Frames of a resource as (rows joined by `/`, ticks), merged without the
 /// APNG delay cap.
-fn exact_frames(ws: &ResolvedWorksheet, collection: &str, id: &str) -> Vec<(String, u64)> {
+fn exact_frames(ws: &ResolvedWorksheet, collection: Collection, id: &str) -> Vec<(String, u64)> {
     anim(ws, collection, id)
         .exact_frames()
         .iter()
@@ -851,9 +872,9 @@ fn exact_frames_keep_the_flipbook_durations() {
     let ws = sheet(json!({
         "flipbooks": [flipbook("spin", 12, &[("a", 2), ("b", 2), ("c", 1), ("d", 1)])]
     }));
-    assert_eq!(anim(&ws, "flipbooks", "spin").clock, 12);
+    assert_eq!(anim(&ws, Collection::Flipbooks, "spin").clock, 12);
     assert_eq!(
-        exact_frames(&ws, "flipbooks", "spin"),
+        exact_frames(&ws, Collection::Flipbooks, "spin"),
         vec![f("A", 2), f("B", 2), f("C", 1), f("D", 1)]
     );
 }
@@ -864,7 +885,7 @@ fn exact_frames_merge_identical_frames() {
         "flipbooks": [flipbook("fb", 10, &[("a", 1), ("a", 2), ("b", 1)])]
     }));
     assert_eq!(
-        exact_frames(&ws, "flipbooks", "fb"),
+        exact_frames(&ws, Collection::Flipbooks, "fb"),
         vec![f("A", 3), f("B", 1)]
     );
 }
@@ -888,7 +909,7 @@ fn exact_frames_merge_past_the_apng_delay_limit() {
             { "_timeline": "tl", "coordinates": [0, 0] }, { "_panel": "p", "coordinates": [0, 0] }
         ] }]
     }));
-    let a = anim(&ws, "scenes", "s");
+    let a = anim(&ws, Collection::Scenes, "s");
     assert_eq!(a.clock, 716_539);
     assert!(
         a.frames().len() > 2,
@@ -896,7 +917,7 @@ fn exact_frames_merge_past_the_apng_delay_limit() {
     );
     let step = a.clock / 83;
     assert_eq!(
-        exact_frames(&ws, "scenes", "s"),
+        exact_frames(&ws, Collection::Scenes, "s"),
         vec![f("C", step), f("D", a.loop_len - step)]
     );
 }
@@ -904,7 +925,7 @@ fn exact_frames_merge_past_the_apng_delay_limit() {
 #[test]
 fn exact_durations_sum_to_the_loop() {
     let ws = coprime_panel();
-    let a = anim(&ws, "panels", "x");
+    let a = anim(&ws, Collection::Panels, "x");
     let total: u64 = a.exact_frames().iter().map(|(_, t)| t).sum();
     assert_eq!(total, a.loop_len);
 }

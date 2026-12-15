@@ -4,7 +4,7 @@
 //! The import alphabet: every character the schema accepts as a palette
 //! `char`, readable single-column characters first.
 //!
-//! The ranges live in the generated [`table`] module; see
+//! The ranges live in the generated `table` module; see
 //! `dev-tools/gen-alphabet/README.md`.
 
 mod table;

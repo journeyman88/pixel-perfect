@@ -15,8 +15,8 @@ use rayon::prelude::*;
 
 use crate::compose::{self, Placed, find_panel, find_scene, is_animated_panel};
 use crate::model::{
-    Action, Element, ElementSource, Flipbook, Layer, Panel, Scene, Sequence, Timeline, Transform,
-    Transition,
+    Action, Collection, Element, ElementSource, Flipbook, Layer, Panel, Scene, Sequence, Timeline,
+    Transform, Transition,
 };
 use crate::raster::{self, Image};
 use crate::render;
@@ -35,12 +35,12 @@ pub(crate) fn parallel_batch() -> usize {
 }
 
 /// True if the resource is rendered as an animation.
-pub fn is_animated(ws: &ResolvedWorksheet, collection: &str, id: &str) -> bool {
+pub fn is_animated(ws: &ResolvedWorksheet, collection: Collection, id: &str) -> bool {
     match collection {
-        "flipbooks" | "timelines" | "sequences" => true,
-        "panels" => find_panel(ws, id).is_some_and(is_animated_panel),
-        "scenes" => find_scene(ws, id).is_some_and(|s| compose::is_animated_scene(ws, s)),
-        _ => false,
+        Collection::Sprites => false,
+        Collection::Flipbooks | Collection::Timelines | Collection::Sequences => true,
+        Collection::Panels => find_panel(ws, id).is_some_and(is_animated_panel),
+        Collection::Scenes => find_scene(ws, id).is_some_and(|s| compose::is_animated_scene(ws, s)),
     }
 }
 
@@ -907,26 +907,30 @@ impl<'a> Kind<'a> {
 impl<'a> Animation<'a> {
     /// The animation of resource `id` in `collection`. Panics if the resource
     /// is not animated (see [`is_animated`]).
-    pub fn new(ws: &'a ResolvedWorksheet, collection: &str, id: &str) -> Result<Self, TimeError> {
+    pub fn new(
+        ws: &'a ResolvedWorksheet,
+        collection: Collection,
+        id: &str,
+    ) -> Result<Self, TimeError> {
         let kind = match collection {
-            "flipbooks" => Kind::Flipbook(find_flipbook(ws, id)),
-            "panels" => Kind::Panel(find_panel(ws, id).expect("validated reference")),
-            "timelines" => {
+            Collection::Flipbooks => Kind::Flipbook(find_flipbook(ws, id)),
+            Collection::Panels => Kind::Panel(find_panel(ws, id).expect("validated reference")),
+            Collection::Timelines => {
                 let timeline = find_timeline(ws, id);
                 Kind::Timeline(
                     timeline,
                     find_panel(ws, &timeline.panel).expect("validated reference"),
                 )
             }
-            "scenes" => Kind::Scene(find_scene(ws, id).expect("validated reference")),
-            "sequences" => {
+            Collection::Scenes => Kind::Scene(find_scene(ws, id).expect("validated reference")),
+            Collection::Sequences => {
                 let sequence = find_sequence(ws, id);
                 Kind::Sequence(
                     sequence,
                     find_scene(ws, &sequence.scene).expect("validated reference"),
                 )
             }
-            other => unreachable!("{other} are not animated"),
+            Collection::Sprites => unreachable!("sprites are not animated"),
         };
         let mut rates = Vec::new();
         kind.rates(ws, &mut rates);

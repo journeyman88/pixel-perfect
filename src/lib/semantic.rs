@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::error::{Code, Diagnostic};
 use crate::model::{
-    Element, ElementSource, Panel, Rotation, Sequence, Timeline, Transform, Transition, Worksheet,
+    Collection, Element, ElementSource, Panel, Rotation, Sequence, Timeline, Transform, Transition,
+    Worksheet, split_pointer,
 };
 use crate::resolve::{self, ResolvedPalette, ResolvedSprite};
 
@@ -359,17 +360,14 @@ pub fn check(ws: Worksheet) -> Result<ResolvedWorksheet, Vec<Diagnostic>> {
 
     // Export pointers.
     for (i, pointer) in ws.exports.iter().flatten().enumerate() {
-        let mut parts = pointer.splitn(3, '/').skip(1);
-        let (collection, id) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-        let found = match collection {
-            "sprites" => sprites.contains_key(id),
-            "flipbooks" => flipbooks.contains_key(id),
-            "panels" => panels.contains_key(id),
-            "timelines" => timelines.contains_key(id),
-            "scenes" => scenes.contains_key(id),
-            "sequences" => sequences.contains_key(id),
-            _ => false,
-        };
+        let found = split_pointer(pointer).is_some_and(|(collection, id)| match collection {
+            Collection::Sprites => sprites.contains_key(id),
+            Collection::Flipbooks => flipbooks.contains_key(id),
+            Collection::Panels => panels.contains_key(id),
+            Collection::Timelines => timelines.contains_key(id),
+            Collection::Scenes => scenes.contains_key(id),
+            Collection::Sequences => sequences.contains_key(id),
+        });
         if !found {
             diagnostics.push(Diagnostic::at(
                 Code::ExportUnresolved,

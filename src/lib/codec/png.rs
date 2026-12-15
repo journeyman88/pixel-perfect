@@ -450,7 +450,7 @@ fn apng_header(width: u32, height: u32, encoding: &Encoding, frame_count: u32) -
 ///
 /// The header comes from the `png` crate; the frame chunks are written here.
 /// Each frame is compressed once, all frames in parallel (see
-/// [`encoded_part`]), which the crate's writer, compressing frame by frame on
+/// `encoded_part`), which the crate's writer, compressing frame by frame on
 /// one thread, could not do. The bytes are the same as the writer's.
 ///
 /// Panics if `frames` is empty or the images differ in size.

@@ -7,8 +7,66 @@
 //! plain Rust names (e.g. `_palette` -> `palette`).
 
 use std::collections::BTreeMap;
+use std::fmt;
 
 use serde::Deserialize;
+
+/// A collection of resources that can be exported: every list of the
+/// worksheet except `palettes`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Collection {
+    Sprites,
+    Flipbooks,
+    Panels,
+    Timelines,
+    Scenes,
+    Sequences,
+}
+
+impl Collection {
+    /// Every collection, in worksheet order.
+    pub const ALL: [Collection; 6] = [
+        Collection::Sprites,
+        Collection::Flipbooks,
+        Collection::Panels,
+        Collection::Timelines,
+        Collection::Scenes,
+        Collection::Sequences,
+    ];
+
+    /// The name of the list in the worksheet, also used in export pointers
+    /// and output paths.
+    pub fn name(self) -> &'static str {
+        match self {
+            Collection::Sprites => "sprites",
+            Collection::Flipbooks => "flipbooks",
+            Collection::Panels => "panels",
+            Collection::Timelines => "timelines",
+            Collection::Scenes => "scenes",
+            Collection::Sequences => "sequences",
+        }
+    }
+
+    /// The collection called `name`, if there is one.
+    pub fn from_name(name: &str) -> Option<Collection> {
+        Collection::ALL.into_iter().find(|c| c.name() == name)
+    }
+}
+
+impl fmt::Display for Collection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// Splits an export pointer, `/<collection>/<id>`, into its collection and
+/// its id, which can contain `/`. `None` if it has another form or names a
+/// collection that cannot be exported.
+pub fn split_pointer(pointer: &str) -> Option<(Collection, &str)> {
+    let (collection, id) = pointer.strip_prefix('/')?.split_once('/')?;
+    let collection = Collection::from_name(collection)?;
+    (!id.is_empty()).then_some((collection, id))
+}
 
 /// A whole worksheet.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
