@@ -19,11 +19,15 @@
 //! can therefore exist for a format that cannot be an output format, such as
 //! one limited to 256 colors. To add one, implement `ImageDecoder` and add
 //! it to `DECODERS`.
+//!
+//! [`delta`] finds what changes between two frames, for the formats whose
+//! animations store only that.
 
 use crate::animate::Animation;
 use crate::error::Code;
 use crate::raster::Image;
 
+pub mod delta;
 pub mod png;
 pub mod webp;
 

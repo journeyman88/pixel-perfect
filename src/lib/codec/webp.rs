@@ -11,8 +11,8 @@ use image_webp::{ColorType, EncoderParams, WebPEncoder};
 use rayon::prelude::*;
 
 use crate::animate::{Animation, MAX_FRAMES};
+use crate::codec::delta::{self, Rect};
 use crate::codec::{AnimationEncoder, EncodeError, ImageEncoder, SharedEncoder};
-use crate::delta::{self, Rect};
 use crate::error::Code;
 use crate::raster::Image;
 

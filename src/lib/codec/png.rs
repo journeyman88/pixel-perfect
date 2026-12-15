@@ -12,8 +12,8 @@ use png::{BitDepth, ColorType, Transformations};
 use rayon::prelude::*;
 
 use crate::animate::Animation;
+use crate::codec::delta::{self, Rect};
 use crate::codec::{AnimationEncoder, EncodeError, ImageDecoder, ImageEncoder, SharedEncoder};
-use crate::delta::{self, Rect};
 use crate::error::Code;
 use crate::model::Rgba;
 use crate::raster::{Image, TRANSPARENT};
