@@ -28,8 +28,9 @@
 //! [`delta`] finds what changes between two frames, for the formats whose
 //! animations store only that.
 
-use crate::common::{FrameSequence, Image};
-use crate::error::Code;
+use crate::common::Image;
+use crate::common::error::Code;
+use crate::common::frames::FrameSequence;
 
 pub mod delta;
 pub mod png;

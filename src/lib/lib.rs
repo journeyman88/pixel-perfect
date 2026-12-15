@@ -4,7 +4,7 @@
 //! pixel-perfect: renders lossless pixel art from declarative worksheets.
 //!
 //! Loading pipeline: [`input`] parses JSON/YAML/TOML into a JSON value,
-//! [`schema`] validates it against the embedded schema, [`model`] gives it
+//! [`common::schema`] validates it against the embedded schema, [`model`] gives it
 //! types, and [`semantic`] enforces the remaining rules and resolves
 //! inheritance (via [`resolve`]).
 //!
@@ -38,7 +38,6 @@ pub mod cleanup;
 pub mod codec;
 pub mod common;
 pub mod edit;
-pub mod error;
 pub mod export;
 pub mod import;
 pub mod input;
@@ -46,12 +45,11 @@ pub mod manifest;
 pub mod model;
 pub mod render;
 pub mod resolve;
-pub mod schema;
 pub mod semantic;
 
 use std::path::Path;
 
-pub use error::{Code, Diagnostic, Level, LoadError, Location};
+pub use common::error::{Code, Diagnostic, Level, LoadError, Location};
 pub use input::Format;
 pub use semantic::ResolvedWorksheet;
 
@@ -76,7 +74,7 @@ pub fn load_str(text: &str, format: Format) -> Result<ResolvedWorksheet, LoadErr
 
 /// Validates and resolves a worksheet already in the JSON data model.
 pub fn load_value(value: serde_json::Value) -> Result<ResolvedWorksheet, LoadError> {
-    let schema_errors = schema::validate(&value);
+    let schema_errors = common::schema::validate(&value);
     if !schema_errors.is_empty() {
         return Err(schema_errors.into());
     }

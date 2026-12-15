@@ -13,8 +13,10 @@ use rayon::prelude::*;
 
 use crate::codec::delta::{self, Rect};
 use crate::codec::{AnimationEncoder, EncodeError, ImageDecoder, ImageEncoder, SharedEncoder};
-use crate::common::{FrameSequence, Image, Rgba, TRANSPARENT, reduced, segments};
-use crate::error::Code;
+use crate::common::error::Code;
+use crate::common::frames::{FrameSequence, segments};
+use crate::common::math::reduced;
+use crate::common::{Image, Rgba, TRANSPARENT};
 
 /// PNG, and APNG for animations.
 pub(crate) struct Png;

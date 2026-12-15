@@ -9,16 +9,16 @@ use std::sync::OnceLock;
 use jsonschema::Validator;
 use serde_json::Value;
 
-use crate::error::{Code, Diagnostic};
+use super::error::{Code, Diagnostic};
 
 /// The worksheet JSON Schema (draft 2020-12), embedded at build time.
-pub const WORKSHEET_SCHEMA: &str = include_str!("../../schema/worksheet.schema.json");
+pub const WORKSHEET_SCHEMA: &str = include_str!("../../../schema/worksheet.schema.json");
 
 /// The JSON Schema of `manifest.json`, embedded at build time.
-pub const MANIFEST_SCHEMA: &str = include_str!("../../schema/manifest.schema.json");
+pub const MANIFEST_SCHEMA: &str = include_str!("../../../schema/manifest.schema.json");
 
 /// The JSON Schema of one `--log-format json` line, embedded at build time.
-pub const LOGGING_SCHEMA: &str = include_str!("../../schema/logging.schema.json");
+pub const LOGGING_SCHEMA: &str = include_str!("../../../schema/logging.schema.json");
 
 fn compile(schema: &str) -> Validator {
     let schema: Value = serde_json::from_str(schema).expect("embedded schema is valid JSON");

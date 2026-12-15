@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::error::{Code, Diagnostic};
+use crate::common::error::{Code, Diagnostic};
 use crate::model::{
     Collection, Element, ElementSource, Panel, Rotation, Sequence, Timeline, Transform, Transition,
     Worksheet, split_pointer,

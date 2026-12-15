@@ -39,7 +39,7 @@ fn sprites_example_covers_every_encoding() {
         scale: 1,
         safe_build: false,
         single_frames: false,
-        max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        max_image_size: Some(pixel_perfect::common::DEFAULT_MAX_IMAGE_SIZE),
         ids: None,
         clean: false,
     };
@@ -72,7 +72,7 @@ fn composition_example_renders_its_scene() {
         scale: 1,
         safe_build: false,
         single_frames: false,
-        max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        max_image_size: Some(pixel_perfect::common::DEFAULT_MAX_IMAGE_SIZE),
         ids: None,
         clean: false,
     };
@@ -102,7 +102,7 @@ fn masquerade_example_renders_its_scene() {
         scale: 1,
         safe_build: false,
         single_frames: false,
-        max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        max_image_size: Some(pixel_perfect::common::DEFAULT_MAX_IMAGE_SIZE),
         ids: None,
         clean: false,
     };
@@ -123,7 +123,7 @@ fn campfire_example_renders_its_animations() {
         scale: 1,
         safe_build: false,
         single_frames: false,
-        max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        max_image_size: Some(pixel_perfect::common::DEFAULT_MAX_IMAGE_SIZE),
         ids: None,
         clean: false,
     };
@@ -158,7 +158,7 @@ fn animation_example_renders_its_animations() {
         scale: 1,
         safe_build: false,
         single_frames: false,
-        max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        max_image_size: Some(pixel_perfect::common::DEFAULT_MAX_IMAGE_SIZE),
         ids: None,
         clean: false,
     };
@@ -211,7 +211,7 @@ fn parallax_example_renders_its_sequence() {
         scale: 1,
         safe_build: false,
         single_frames: false,
-        max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        max_image_size: Some(pixel_perfect::common::DEFAULT_MAX_IMAGE_SIZE),
         ids: None,
         clean: false,
     };
@@ -239,7 +239,7 @@ fn campfire_example_renders_single_frames() {
         scale: 1,
         safe_build: false,
         single_frames: true,
-        max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        max_image_size: Some(pixel_perfect::common::DEFAULT_MAX_IMAGE_SIZE),
         ids: None,
         clean: false,
     };
@@ -261,7 +261,7 @@ fn campfire_example_renders_single_frames() {
                 total.num * frame.duration.den + frame.duration.num * total.den,
                 total.den * frame.duration.den,
             );
-            let (num, den) = pixel_perfect::common::reduced(n, d);
+            let (num, den) = pixel_perfect::common::math::reduced(n, d);
             total = export::Fraction { num, den };
         }
         assert_eq!(

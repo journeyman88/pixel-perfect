@@ -9,11 +9,12 @@ mod common;
 use common::load;
 use pixel_perfect::ResolvedWorksheet;
 use pixel_perfect::codec::{png, webp};
-use pixel_perfect::common::{Exceeded, FrameSequence, Image, Rgba, TRANSPARENT, gcd, reduced};
+use pixel_perfect::common::frames::{Exceeded, FrameSequence};
+use pixel_perfect::common::math::{gcd, lcm, reduced};
+use pixel_perfect::common::{Image, Rgba, TRANSPARENT};
 use pixel_perfect::model::{Axis, Collection, Rotation, Transform};
 use pixel_perfect::render::animate::{self, Animation, ElementState, round_away, timeline_state};
 use pixel_perfect::render::compose;
-use pixel_perfect::render::time;
 use serde_json::{Value, json};
 
 // Worksheet builder: palette `p` maps `A`..`H` to opaque colors whose red
@@ -283,7 +284,7 @@ fn change_ticks_stop_early() {
 fn two_directly_played_rates_always_fit() {
     for a in 1..=100u64 {
         for b in a..=100u64 {
-            let clock = time::lcm(a, b).unwrap();
+            let clock = lcm(a, b).unwrap();
             // Boundaries are multiples of clock/a and clock/b; every distance
             // between two of them is a multiple of their gcd.
             let step = gcd((clock / a).into(), (clock / b).into()) as u64;

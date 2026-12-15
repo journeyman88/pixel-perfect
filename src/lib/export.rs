@@ -15,8 +15,10 @@ use rayon::prelude::*;
 
 use crate::cleanup::{self, Removal, RemoveFailure};
 use crate::codec::EncodeError;
-use crate::common::{FrameSequence, Image, parallel_batch, reduced};
-use crate::error::{Code, Diagnostic, Location};
+use crate::common::Image;
+use crate::common::error::{Code, Diagnostic, Location};
+use crate::common::frames::{FrameSequence, parallel_batch};
+use crate::common::math::reduced;
 use crate::manifest::{self, Problem};
 use crate::model::{Collection, ElementSource, Panel, Transform, Transition, split_pointer};
 use crate::render;
@@ -28,9 +30,6 @@ pub use crate::codec::OutputFormat;
 pub use crate::manifest::{
     EntryKind, Fraction, Manifest, ManifestEntry, ManifestFrame, ManifestOptions,
 };
-
-/// Default of `--max-image-size`: 1 GiB of RGBA8 pixels.
-pub const DEFAULT_MAX_IMAGE_SIZE: u64 = 1 << 30;
 
 const UNITS: [(&str, u64); 4] = [
     ("TiB", 1 << 40),
@@ -107,7 +106,7 @@ pub struct RenderOptions {
     /// Write animated resources as one still image per frame.
     pub single_frames: bool,
     /// Largest image, in bytes of RGBA8, the engine may build; `None` for no
-    /// limit. See [`DEFAULT_MAX_IMAGE_SIZE`].
+    /// limit. See [`crate::common::DEFAULT_MAX_IMAGE_SIZE`].
     pub max_image_size: Option<u64>,
     /// Export pointers to render instead of the worksheet's `exports`
     /// (`--id`). A pointer given twice counts once.

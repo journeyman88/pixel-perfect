@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::common::Rgba;
-use crate::error::{Code, Diagnostic};
+use crate::common::error::{Code, Diagnostic};
 use crate::model::Worksheet;
 
 /// The transparent pixel character.

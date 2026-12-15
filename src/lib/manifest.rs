@@ -18,7 +18,7 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::schema;
+use crate::common::schema;
 
 /// Name of the manifest, directly under the output path.
 pub const FILE_NAME: &str = "manifest.json";

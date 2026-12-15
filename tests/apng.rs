@@ -340,7 +340,7 @@ fn fixture_animations_round_trip() {
                 let delays: Vec<(u16, u16)> = frames
                     .iter()
                     .map(|(_, t)| {
-                        let (n, d) = pixel_perfect::common::reduced(*t, animation.clock);
+                        let (n, d) = pixel_perfect::common::math::reduced(*t, animation.clock);
                         (n as u16, d as u16)
                     })
                     .collect();

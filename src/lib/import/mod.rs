@@ -18,8 +18,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::common::Image;
+use crate::common::error::{Code, Diagnostic, LoadError};
 use crate::edit::{self, Addition, EditError, Node};
-use crate::error::{Code, Diagnostic, LoadError};
 use crate::input::{self, Format};
 use crate::{load_str, render};
 
@@ -27,7 +27,7 @@ use crate::{load_str, render};
 pub const DEFAULT_MAX_COLORS: usize = 256;
 /// Bound on what the PNG decoder may allocate: the default of
 /// `--max-image-size`.
-pub const DEFAULT_MAX_DECODE_BYTES: usize = crate::export::DEFAULT_MAX_IMAGE_SIZE as usize;
+pub const DEFAULT_MAX_DECODE_BYTES: usize = crate::common::DEFAULT_MAX_IMAGE_SIZE as usize;
 
 /// What to import and how.
 #[derive(Debug, Clone)]

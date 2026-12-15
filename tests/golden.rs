@@ -36,7 +36,7 @@ fn render_to(
         scale,
         safe_build,
         single_frames,
-        max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        max_image_size: Some(pixel_perfect::common::DEFAULT_MAX_IMAGE_SIZE),
         ids: None,
         clean: false,
     };

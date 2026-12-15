@@ -14,7 +14,8 @@ use std::process::Command;
 use common::assert_error;
 use pixel_perfect::codec::png::{self, Encoding};
 use pixel_perfect::codec::webp;
-use pixel_perfect::common::{FrameSequence, Rgba, TRANSPARENT};
+use pixel_perfect::common::frames::FrameSequence;
+use pixel_perfect::common::{Rgba, TRANSPARENT};
 use pixel_perfect::export::{self, CleanSkipped, OutputFormat, RenderOptions};
 use pixel_perfect::manifest::{self, Problem};
 use pixel_perfect::model::Collection;
@@ -52,7 +53,7 @@ fn options(dir: &Path) -> RenderOptions {
         scale: 1,
         safe_build: false,
         single_frames: false,
-        max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        max_image_size: Some(pixel_perfect::common::DEFAULT_MAX_IMAGE_SIZE),
         ids: None,
         clean: false,
     }
@@ -388,7 +389,7 @@ fn rendered_apng_round_trip_with_scale() {
     assert_eq!(decoded.len(), expected.len());
     for (frame, (image, ticks)) in decoded.iter().zip(&expected) {
         assert_eq!(frame.pixels, image.upscale(3).pixels());
-        let (num, den) = pixel_perfect::common::reduced(*ticks, animation.clock);
+        let (num, den) = pixel_perfect::common::math::reduced(*ticks, animation.clock);
         assert_eq!(frame.delay, (num as u16, den as u16));
     }
 }
@@ -1070,7 +1071,7 @@ fn render_sequence(
         scale: 1,
         safe_build: false,
         single_frames: false,
-        max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        max_image_size: Some(pixel_perfect::common::DEFAULT_MAX_IMAGE_SIZE),
         ids: None,
         clean: false,
     };

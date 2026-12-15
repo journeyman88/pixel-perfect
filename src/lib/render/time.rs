@@ -9,21 +9,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use crate::common::{Exceeded, gcd};
-
-/// Least common multiple, `None` on overflow of `u64`.
-pub fn lcm(a: u64, b: u64) -> Option<u64> {
-    if a == 0 || b == 0 {
-        return Some(0);
-    }
-    let (a, b) = (u128::from(a), u128::from(b));
-    u64::try_from(a / gcd(a, b) * b).ok()
-}
-
-/// Least common multiple of all values (1 for none), `None` on overflow.
-pub fn lcm_all(values: impl IntoIterator<Item = u64>) -> Option<u64> {
-    values.into_iter().try_fold(1, lcm)
-}
+use crate::common::frames::Exceeded;
 
 /// A set of ticks repeating with `period`: `events` are the ticks of one period,
 /// sorted, unique, all in `[0, period)`, and include 0.
@@ -91,13 +77,6 @@ pub fn change_ticks(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn lcm_overflow_is_none() {
-        assert_eq!(lcm(u64::MAX, u64::MAX - 1), None);
-        assert_eq!(lcm_all([12, 8]), Some(24));
-        assert_eq!(lcm_all([]), Some(1));
-    }
 
     #[test]
     fn merge_of_periodic_sequences() {

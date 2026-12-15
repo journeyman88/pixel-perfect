@@ -5,9 +5,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::common::error::Code;
 use crate::common::{Image, Rgba, TRANSPARENT};
 use crate::edit::Node;
-use crate::error::Code;
 use crate::import::alphabet;
 use crate::model::{Worksheet, alpha_to_u8};
 use crate::resolve;

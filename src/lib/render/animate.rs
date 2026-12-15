@@ -14,7 +14,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rayon::prelude::*;
 
-use crate::common::{Exceeded, FrameSequence, Image, parallel_batch};
+use crate::common::Image;
+use crate::common::frames::{Exceeded, FrameSequence, parallel_batch};
+use crate::common::math;
 use crate::model::{
     Action, Collection, Element, ElementSource, Flipbook, Layer, Panel, Scene, Sequence, Timeline,
     Transform, Transition,
@@ -354,18 +356,18 @@ impl<'a> Kind<'a> {
         match self {
             Kind::Flipbook(fb) => ticks(flipbook_units(fb), fb.fps),
             Kind::Panel(p) => visible_flipbooks(ws, p).into_iter().try_fold(1, |acc, fb| {
-                time::lcm(acc, ticks(flipbook_units(fb), fb.fps)?)
+                math::lcm(acc, ticks(flipbook_units(fb), fb.fps)?)
             }),
             Kind::Timeline(t, _) => ticks(t.duration, t.fps),
             Kind::Scene(s) => layer_kinds(ws, s)
                 .into_iter()
                 .flatten()
-                .try_fold(1, |acc, k| time::lcm(acc, k.loop_len(ws, clock)?)),
+                .try_fold(1, |acc, k| math::lcm(acc, k.loop_len(ws, clock)?)),
             Kind::Sequence(q, s) => sequence_layer_kinds(ws, q, s)
                 .into_iter()
                 .flatten()
                 .try_fold(ticks(q.duration, q.fps)?, |acc, k| {
-                    time::lcm(acc, k.loop_len(ws, clock)?)
+                    math::lcm(acc, k.loop_len(ws, clock)?)
                 }),
         }
     }
@@ -927,7 +929,7 @@ impl<'a> Animation<'a> {
         kind.rates(ws, &mut rates);
         rates.sort_unstable();
         rates.dedup();
-        let clock = time::lcm_all(rates.iter().map(|&r| u64::from(r))).ok_or(TimeError::TooLong)?;
+        let clock = math::lcm_all(rates.iter().map(|&r| u64::from(r))).ok_or(TimeError::TooLong)?;
         let loop_len = kind.loop_len(ws, clock).ok_or(TimeError::TooLong)?;
         let (width, height) = kind.size();
         Ok(Animation {

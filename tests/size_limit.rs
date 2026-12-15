@@ -9,9 +9,8 @@ mod common;
 use std::path::Path;
 
 use common::{assert_error, load};
-use pixel_perfect::export::{
-    self, DEFAULT_MAX_IMAGE_SIZE, OutputFormat, RenderOptions, parse_size,
-};
+use pixel_perfect::common::DEFAULT_MAX_IMAGE_SIZE;
+use pixel_perfect::export::{self, OutputFormat, RenderOptions, parse_size};
 use serde_json::{Value, json};
 
 #[test]

@@ -12,8 +12,9 @@ use rayon::prelude::*;
 
 use crate::codec::delta::{self, Rect};
 use crate::codec::{AnimationEncoder, EncodeError, ImageEncoder, SharedEncoder};
-use crate::common::{FrameSequence, Image, segments};
-use crate::error::Code;
+use crate::common::Image;
+use crate::common::error::Code;
+use crate::common::frames::{FrameSequence, segments};
 
 /// Largest width or height a `VP8L` bitstream can store (14 bits).
 pub const MAX_SIDE: u32 = 16384;
