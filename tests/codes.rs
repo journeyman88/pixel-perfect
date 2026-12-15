@@ -9,7 +9,7 @@ mod common;
 use std::collections::HashSet;
 use std::path::Path;
 
-use pixel_perfect::export::{self, OutputFormat, RenderOptions};
+use pixel_perfect::output::{self, OutputFormat, RenderOptions};
 use pixel_perfect::{Code, LoadError};
 
 /// How a fixture is checked: loaded (`validate`), or loaded and planned for
@@ -102,7 +102,7 @@ fn produced(file: &str, check: Check) -> Vec<Code> {
         (Check::Render(set), Ok(ws)) => {
             let mut opts = options();
             set(&mut opts);
-            match export::plan(&ws, &opts) {
+            match output::plan(&ws, &opts) {
                 Ok(plan) => plan.notices.iter().map(|n| n.code).collect(),
                 Err(diagnostics) => diagnostics.iter().map(|d| d.code).collect(),
             }
@@ -206,7 +206,7 @@ fn codes_are_assigned_in_sequence() {
 #[test]
 fn longer_loop_notice_has_exact_fractions() {
     let ws = pixel_perfect::load_file(&common::fixture("codes/PP-000025.yaml")).unwrap();
-    let plan = export::plan(&ws, &options()).unwrap();
+    let plan = output::plan(&ws, &options()).unwrap();
     let [notice] = plan.notices.as_slice() else {
         panic!("expected one notice, got {:?}", plan.notices);
     };

@@ -159,7 +159,7 @@ mod tests {
     }
 
     /// The export plan counts on this. For a format without animations, first
-    /// make `export::plan` report an animated resource as an error, with a
+    /// make `output::plan` report an animated resource as an error, with a
     /// new code and a message that suggests `--single-frames`; then
     /// `animation_encoder` can return an `Option`.
     #[test]

@@ -10,7 +10,7 @@ mod images;
 
 use assert_cmd::Command;
 use common::fixture;
-use pixel_perfect::export::OutputFormat;
+use pixel_perfect::output::OutputFormat;
 
 fn cli() -> Command {
     Command::cargo_bin("pixel-perfect").unwrap()

@@ -13,7 +13,7 @@
 //! (composing panels and scenes with [`render::compose`], animating with
 //! [`render::animate`]),
 //! [`codec`] turns final images into files of each output format, and
-//! [`export`] plans file names, writes the files and the manifest. The pixel
+//! [`output`] plans file names, writes the files and the manifest. The pixel
 //! and image types that rendering and the codecs share are in [`common`].
 //!
 //! Import pipeline: [`import`] turns a PNG into a palette and a sprite and
@@ -36,12 +36,10 @@
 //! tool) or is offered on its own with a designed API; until then this
 //! layout keeps that step a move of `src/lib/`.
 
-pub mod cleanup;
 pub mod codec;
 pub mod common;
-pub mod export;
 pub mod import;
-pub mod manifest;
+pub mod output;
 pub mod render;
 pub mod worksheet;
 

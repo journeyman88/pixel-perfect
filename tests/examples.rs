@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use images::header;
 use pixel_perfect::ResolvedWorksheet;
-use pixel_perfect::export::{self, Manifest, OutputFormat, Plan, RenderOptions};
+use pixel_perfect::output::{self, Manifest, OutputFormat, Plan, RenderOptions};
 
 fn example(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -20,10 +20,10 @@ fn example(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// Renders like [`export::render`], then checks the written `manifest.json`
+/// Renders like [`output::render`], then checks the written `manifest.json`
 /// against the manifest schema.
 fn render(ws: &ResolvedWorksheet, options: &RenderOptions) -> (Plan, Manifest) {
-    let result = export::render(ws, options).unwrap();
+    let result = output::render(ws, options).unwrap();
     let text = std::fs::read_to_string(options.output_path.join("manifest.json")).unwrap();
     common::assert_valid_manifest(&serde_json::from_str(&text).unwrap());
     result
@@ -219,13 +219,13 @@ fn parallax_example_renders_its_sequence() {
     assert!(plan.notices.is_empty(), "{:?}", plan.notices);
     let dusk = manifest.entry("/sequences/dusk").unwrap();
     assert_eq!((dusk.width, dusk.height), (64, 32));
-    assert_eq!(dusk.loop_seconds, Some(export::Fraction { num: 4, den: 1 }));
+    assert_eq!(dusk.loop_seconds, Some(output::Fraction { num: 4, den: 1 }));
     let png = std::fs::read(dir.path().join(dusk.path.as_ref().unwrap())).unwrap();
     assert!(images::chunks(&png).iter().any(|c| c == "acTL"));
     let valley = manifest.entry("/scenes/valley").unwrap();
     assert_eq!(
         valley.loop_seconds,
-        Some(export::Fraction { num: 1, den: 2 })
+        Some(output::Fraction { num: 1, den: 2 })
     );
 }
 
@@ -246,9 +246,9 @@ fn campfire_example_renders_single_frames() {
     let (_, manifest) = render(&ws, &options);
     for pointer in ["/flipbooks/flames", "/timelines/fire", "/scenes/campfire"] {
         let entry = manifest.entry(pointer).unwrap();
-        assert_eq!(entry.kind, export::EntryKind::FrameCollection, "{pointer}");
+        assert_eq!(entry.kind, output::EntryKind::FrameCollection, "{pointer}");
         let frames = entry.frames.as_ref().unwrap();
-        let mut total = export::Fraction { num: 0, den: 1 };
+        let mut total = output::Fraction { num: 0, den: 1 };
         for (i, frame) in frames.iter().enumerate() {
             assert_eq!(frame.index, i);
             let png = std::fs::read(dir.path().join(&frame.path)).unwrap();
@@ -262,7 +262,7 @@ fn campfire_example_renders_single_frames() {
                 total.den * frame.duration.den,
             );
             let (num, den) = pixel_perfect::common::math::reduced(n, d);
-            total = export::Fraction { num, den };
+            total = output::Fraction { num, den };
         }
         assert_eq!(
             Some(total),

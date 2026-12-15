@@ -20,10 +20,11 @@ use std::time::{Duration, Instant};
 
 use clap::Parser;
 use notify::{RecursiveMode, Watcher};
-use pixel_perfect::cleanup::PruneError;
-use pixel_perfect::export::{self, RenderError, RenderOptions, RenderReport};
 use pixel_perfect::import::{self, ImportError, ImportOptions};
-use pixel_perfect::{Code, LoadError, ResolvedWorksheet, cleanup, manifest};
+use pixel_perfect::output::cleanup::PruneError;
+use pixel_perfect::output::{self, RenderError, RenderOptions, RenderReport};
+use pixel_perfect::output::{cleanup, manifest};
+use pixel_perfect::{Code, LoadError, ResolvedWorksheet};
 
 mod args;
 mod log;
@@ -256,7 +257,7 @@ fn render_once(path: &Path, options: &RenderOptions, sink: &Sink) -> Rendered {
         Ok(ws) => ws,
         Err((code, problems)) => return Rendered::Failed { code, problems },
     };
-    match export::render_report(&ws, options) {
+    match output::render_report(&ws, options) {
         Ok(report) => {
             for notice in &report.plan.notices {
                 sink.notice(path, notice);

@@ -16,8 +16,8 @@ use pixel_perfect::codec::png::{self, Encoding};
 use pixel_perfect::codec::webp;
 use pixel_perfect::common::frames::FrameSequence;
 use pixel_perfect::common::{Rgba, TRANSPARENT};
-use pixel_perfect::export::{self, CleanSkipped, OutputFormat, RenderOptions};
-use pixel_perfect::manifest::{self, Problem};
+use pixel_perfect::output::manifest::{self, Problem};
+use pixel_perfect::output::{self, CleanSkipped, OutputFormat, RenderOptions};
 use pixel_perfect::worksheet::model::Collection;
 use pixel_perfect::{Format, ResolvedWorksheet, render};
 use serde_json::{Value, json};
@@ -90,7 +90,7 @@ fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
 }
 
 fn plan_errors(ws: &ResolvedWorksheet, opts: &RenderOptions) -> Vec<pixel_perfect::Diagnostic> {
-    export::plan(ws, opts).expect_err("plan should fail")
+    output::plan(ws, opts).expect_err("plan should fail")
 }
 
 // Rasterization
@@ -130,7 +130,7 @@ fn nested_output_paths() {
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("build/art");
     let ws = worksheet(json!([sprite("hero"), sprite("coin")]), None);
-    export::render(&ws, &options(&out)).unwrap();
+    output::render(&ws, &options(&out)).unwrap();
     assert_eq!(
         files(&out),
         ["manifest.json", "sprites/coin.png", "sprites/hero.png"]
@@ -144,7 +144,7 @@ fn explicit_exports_select_resources() {
         json!([sprite("hero"), sprite("coin")]),
         Some(json!(["/sprites/hero"])),
     );
-    export::render(&ws, &options(dir.path())).unwrap();
+    output::render(&ws, &options(dir.path())).unwrap();
     assert_eq!(files(dir.path()), ["manifest.json", "sprites/hero.png"]);
 }
 
@@ -190,7 +190,7 @@ fn compositions(exports: Option<Value>) -> ResolvedWorksheet {
 fn implicit_exports_include_animations() {
     let ws = compositions(None);
     let dir = tempfile::tempdir().unwrap();
-    let (plan, manifest) = export::render(&ws, &options(dir.path())).unwrap();
+    let (plan, manifest) = output::render(&ws, &options(dir.path())).unwrap();
     assert_eq!(
         files(dir.path()),
         [
@@ -233,7 +233,7 @@ fn implicit_exports_include_animations() {
 fn static_panel_and_scene_are_exported() {
     let ws = compositions(Some(json!(["/panels/stage", "/scenes/day"])));
     let dir = tempfile::tempdir().unwrap();
-    let (_, manifest) = export::render(&ws, &options(dir.path())).unwrap();
+    let (_, manifest) = output::render(&ws, &options(dir.path())).unwrap();
     assert_eq!(
         files(dir.path()),
         ["manifest.json", "panels/stage.png", "scenes/day.png"]
@@ -257,7 +257,7 @@ fn animated_resources_are_written_as_apng() {
         "/scenes/night"
     ])));
     let dir = tempfile::tempdir().unwrap();
-    let (_, manifest) = export::render(&ws, &options(dir.path())).unwrap();
+    let (_, manifest) = output::render(&ws, &options(dir.path())).unwrap();
     assert_eq!(
         files(dir.path()),
         [
@@ -311,7 +311,7 @@ fn animated_entry_in_the_manifest() {
     });
     let ws = common::load(doc);
     let dir = tempfile::tempdir().unwrap();
-    export::render(&ws, &options(dir.path())).unwrap();
+    output::render(&ws, &options(dir.path())).unwrap();
     let manifest: Value =
         serde_json::from_str(&std::fs::read_to_string(dir.path().join("manifest.json")).unwrap())
             .unwrap();
@@ -348,7 +348,7 @@ fn manifest_entries_are_sorted_by_id() {
     doc["exports"] = json!(["/sprites/hero", "/sprites/coin", "/flipbooks/spin"]);
     let ws = common::load(doc);
     let dir = tempfile::tempdir().unwrap();
-    export::render(&ws, &options(dir.path())).unwrap();
+    output::render(&ws, &options(dir.path())).unwrap();
     let manifest: Value =
         serde_json::from_str(&std::fs::read_to_string(dir.path().join("manifest.json")).unwrap())
             .unwrap();
@@ -366,7 +366,7 @@ fn manifest_entries_are_sorted_by_id() {
 fn manifest_with_nothing_to_export() {
     let ws = pixel_perfect::load_file(&common::fixture("valid/palettes-only.json")).unwrap();
     let dir = tempfile::tempdir().unwrap();
-    export::render(&ws, &options(dir.path())).unwrap();
+    output::render(&ws, &options(dir.path())).unwrap();
     let manifest: Value =
         serde_json::from_str(&std::fs::read_to_string(dir.path().join("manifest.json")).unwrap())
             .unwrap();
@@ -380,7 +380,7 @@ fn rendered_apng_round_trip_with_scale() {
     let dir = tempfile::tempdir().unwrap();
     let mut opts = options(dir.path());
     opts.scale = 3;
-    export::render(&ws, &opts).unwrap();
+    output::render(&ws, &opts).unwrap();
     let bytes = std::fs::read(dir.path().join("scenes/night.png")).unwrap();
     let (decoded, _) = images::decode_apng(&bytes);
     let animation =
@@ -398,8 +398,8 @@ fn rendered_apng_round_trip_with_scale() {
 fn repeated_render_is_byte_identical() {
     let ws = compositions(None);
     let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    export::render(&ws, &options(a.path())).unwrap();
-    export::render(&ws, &options(b.path())).unwrap();
+    output::render(&ws, &options(a.path())).unwrap();
+    output::render(&ws, &options(b.path())).unwrap();
     for file in files(a.path()) {
         assert_eq!(
             std::fs::read(a.path().join(&file)).unwrap(),
@@ -454,7 +454,7 @@ fn same_id_in_different_collections_does_not_conflict() {
     });
     let ws = common::load(doc);
     let dir = tempfile::tempdir().unwrap();
-    export::render(&ws, &options(dir.path())).unwrap();
+    output::render(&ws, &options(dir.path())).unwrap();
     assert_eq!(
         files(dir.path()),
         ["manifest.json", "panels/hero.png", "sprites/hero.png"]
@@ -465,9 +465,9 @@ fn same_id_in_different_collections_does_not_conflict() {
 fn composited_panel_gets_the_expected_palette() {
     // Half green over red gives a new opaque color, (127, 128, 0).
     let ws = compositions(Some(json!(["/panels/stage"])));
-    let image = export::image(
+    let image = output::image(
         &ws,
-        &export::plan(&ws, &options(Path::new("out")))
+        &output::plan(&ws, &options(Path::new("out")))
             .unwrap()
             .outputs[0],
         1,
@@ -515,7 +515,7 @@ fn many_blended_colors_give_rgba() {
     });
     let ws = common::load(doc);
     let dir = tempfile::tempdir().unwrap();
-    export::render(&ws, &options(dir.path())).unwrap();
+    output::render(&ws, &options(dir.path())).unwrap();
     let png = std::fs::read(dir.path().join("panels/mix.png")).unwrap();
     assert_eq!(images::header(&png), (17, 17, 8, 6));
 }
@@ -527,7 +527,7 @@ fn existing_files_are_overwritten() {
     std::fs::write(dir.path().join("sprites/hero.png"), b"old").unwrap();
     std::fs::write(dir.path().join("sprites/orphan.png"), b"old").unwrap();
     let ws = worksheet(json!([sprite("hero")]), None);
-    export::render(&ws, &options(dir.path())).unwrap();
+    output::render(&ws, &options(dir.path())).unwrap();
     assert_ne!(
         std::fs::read(dir.path().join("sprites/hero.png")).unwrap(),
         b"old"
@@ -579,7 +579,7 @@ fn case_only_difference_is_rejected() {
 fn nothing_is_written_when_the_plan_fails() {
     let dir = tempfile::tempdir().unwrap();
     let ws = worksheet(json!([sprite("fine"), sprite("ui/button")]), None);
-    assert!(export::render(&ws, &options(dir.path())).is_err());
+    assert!(output::render(&ws, &options(dir.path())).is_err());
     assert!(files(dir.path()).is_empty());
 }
 
@@ -587,8 +587,8 @@ fn nothing_is_written_when_the_plan_fails() {
 
 #[test]
 fn id_hash_matches_b2sum() {
-    assert_eq!(export::id_hash("hero"), "8737b11b474b218b");
-    assert_eq!(export::id_hash("Hero"), "b46e11bab0d34796");
+    assert_eq!(output::id_hash("hero"), "8737b11b474b218b");
+    assert_eq!(output::id_hash("Hero"), "b46e11bab0d34796");
     // Cross-check more ids against coreutils when it is available.
     for id in ["base", "ui/button", "é", "a b"] {
         let Ok(out) = Command::new("sh")
@@ -605,7 +605,7 @@ fn id_hash_matches_b2sum() {
         }
         let expected = String::from_utf8(out.stdout).unwrap();
         assert_eq!(
-            export::id_hash(id),
+            output::id_hash(id),
             expected.split_whitespace().next().unwrap(),
             "{id}"
         );
@@ -623,7 +623,7 @@ fn safe_build_names_by_hash() {
         safe_build: true,
         ..options(dir.path())
     };
-    let (_, manifest) = export::render(&ws, &opts).unwrap();
+    let (_, manifest) = output::render(&ws, &opts).unwrap();
     let hashed = files(dir.path());
     assert!(
         hashed.contains(&"sprites/8737b11b474b218b.png".to_owned()),
@@ -640,7 +640,7 @@ fn safe_build_names_by_hash() {
             .path
             .as_deref()
             .unwrap(),
-        format!("sprites/{}.png", export::id_hash("ui/button"))
+        format!("sprites/{}.png", output::id_hash("ui/button"))
     );
 }
 
@@ -656,8 +656,8 @@ fn safe_build_name_is_stable_when_pixels_change() {
         None,
     );
     assert_eq!(
-        export::plan(&before, &opts).unwrap().outputs[0].path,
-        export::plan(&after, &opts).unwrap().outputs[0].path
+        output::plan(&before, &opts).unwrap().outputs[0].path,
+        output::plan(&after, &opts).unwrap().outputs[0].path
     );
 }
 
@@ -671,7 +671,7 @@ fn manifest_content() {
         scale: 2,
         ..options(dir.path())
     };
-    export::render(&ws, &opts).unwrap();
+    output::render(&ws, &opts).unwrap();
     let text = std::fs::read_to_string(dir.path().join("manifest.json")).unwrap();
     assert!(text.ends_with("}\n"));
     let manifest: Value = serde_json::from_str(&text).unwrap();
@@ -696,8 +696,8 @@ fn manifest_in_safe_build() {
         safe_build: true,
         ..options(Path::new("out"))
     };
-    let plan = export::plan(&ws, &opts).unwrap();
-    let manifest = export::manifest(&plan, &opts);
+    let plan = output::plan(&ws, &opts).unwrap();
+    let manifest = output::manifest(&plan, &opts);
     assert!(manifest.options.safe_build);
     assert_eq!(
         manifest
@@ -718,15 +718,15 @@ fn renders_are_byte_identical() {
         if !safe_build {
             // Case collision only matters without safe build; drop `Hero`.
             let ws = worksheet(json!([sprite("hero")]), None);
-            export::render(&ws, &options(a.path())).unwrap();
-            export::render(&ws, &options(b.path())).unwrap();
+            output::render(&ws, &options(a.path())).unwrap();
+            output::render(&ws, &options(b.path())).unwrap();
         } else {
             let opts = |d: &Path| RenderOptions {
                 safe_build: true,
                 ..options(d)
             };
-            export::render(&ws, &opts(a.path())).unwrap();
-            export::render(&ws, &opts(b.path())).unwrap();
+            output::render(&ws, &opts(a.path())).unwrap();
+            output::render(&ws, &opts(b.path())).unwrap();
         }
         for f in files(a.path()) {
             assert_eq!(
@@ -742,7 +742,7 @@ fn renders_are_byte_identical() {
 fn written_png_round_trips() {
     let dir = tempfile::tempdir().unwrap();
     let ws = worksheet(json!([sprite("hero")]), None);
-    export::render(&ws, &options(dir.path())).unwrap();
+    output::render(&ws, &options(dir.path())).unwrap();
     let (_, _, pixels) =
         images::decode(&std::fs::read(dir.path().join("sprites/hero.png")).unwrap());
     assert_eq!(pixels, render::sprite(&ws, "hero").pixels());
@@ -756,7 +756,7 @@ fn yaml_worksheets_render_too() {
     )
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
-    export::render(&ws, &options(dir.path())).unwrap();
+    output::render(&ws, &options(dir.path())).unwrap();
     assert!(dir.path().join("sprites/s.png").exists());
 }
 
@@ -786,7 +786,7 @@ fn descriptions_do_not_change_the_output() {
                 safe_build,
                 ..options(dir.path())
             };
-            export::render(ws, &opts).unwrap();
+            output::render(ws, &opts).unwrap();
         }
         let written = contents(with.path());
         assert!(
@@ -815,7 +815,7 @@ fn webp_options(dir: &Path) -> RenderOptions {
 fn webp_paths_and_manifest() {
     let ws = compositions(None);
     let dir = tempfile::tempdir().unwrap();
-    let (_, manifest) = export::render(&ws, &webp_options(dir.path())).unwrap();
+    let (_, manifest) = output::render(&ws, &webp_options(dir.path())).unwrap();
     assert_eq!(manifest.options.format, "webp");
     let written = files(dir.path());
     assert!(written.contains(&"manifest.json".to_owned()));
@@ -848,7 +848,7 @@ fn rendered_animated_webp_round_trip_with_scale() {
     let dir = tempfile::tempdir().unwrap();
     let mut opts = webp_options(dir.path());
     opts.scale = 3;
-    export::render(&ws, &opts).unwrap();
+    output::render(&ws, &opts).unwrap();
     let bytes = std::fs::read(dir.path().join("scenes/night.webp")).unwrap();
     let decoded = images::decode_webp_frames(&bytes);
     let animation =
@@ -887,7 +887,7 @@ fn webp_side_limit() {
         format: OutputFormat::Png,
         ..opts
     };
-    export::plan(&ws, &png).unwrap();
+    output::plan(&ws, &png).unwrap();
 }
 
 #[test]
@@ -965,7 +965,7 @@ fn every_format_stores_any_image_exactly() {
             single_frames: true,
             ..options(dir.path())
         };
-        let (_, manifest) = export::render(&ws, &opts).unwrap();
+        let (_, manifest) = output::render(&ws, &opts).unwrap();
         let pixels = |path: &str| {
             let bytes = std::fs::read(dir.path().join(path)).unwrap();
             match format {
@@ -997,7 +997,7 @@ fn every_format_stores_any_image_exactly() {
 fn webp_accepts_rates_that_apng_rejects() {
     let ws = denominator_scene();
     let dir = tempfile::tempdir().unwrap();
-    let (_, manifest) = export::render(&ws, &webp_options(dir.path())).unwrap();
+    let (_, manifest) = output::render(&ws, &webp_options(dir.path())).unwrap();
     assert!(manifest.entry("/scenes/s").unwrap().frame_count.unwrap() > 0);
 }
 
@@ -1027,8 +1027,8 @@ fn webp_frame_count_after_splitting_is_bounded() {
 fn repeated_webp_render_is_byte_identical_without_metadata() {
     let ws = compositions(None);
     let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    export::render(&ws, &webp_options(a.path())).unwrap();
-    export::render(&ws, &webp_options(b.path())).unwrap();
+    output::render(&ws, &webp_options(a.path())).unwrap();
+    output::render(&ws, &webp_options(b.path())).unwrap();
     let written = files(a.path());
     assert!(
         written.iter().any(|f| f.starts_with("timelines/")),
@@ -1062,7 +1062,7 @@ fn sequence_value() -> Value {
 fn render_sequence(
     doc: Value,
     format: OutputFormat,
-) -> (tempfile::TempDir, export::Plan, export::Manifest) {
+) -> (tempfile::TempDir, output::Plan, output::Manifest) {
     let ws = pixel_perfect::load_value(doc).unwrap_or_else(|e| panic!("{:#?}", e.diagnostics()));
     let dir = tempfile::tempdir().unwrap();
     let options = RenderOptions {
@@ -1075,7 +1075,7 @@ fn render_sequence(
         ids: None,
         clean: false,
     };
-    let (plan, manifest) = export::render(&ws, &options).unwrap();
+    let (plan, manifest) = output::render(&ws, &options).unwrap();
     (dir, plan, manifest)
 }
 
@@ -1094,7 +1094,7 @@ fn sequence_is_written_as_apng_with_the_scene_size() {
     assert!(entry.frame_count.is_some_and(|n| n > 1));
     assert_eq!(
         entry.loop_seconds,
-        Some(export::Fraction { num: 2, den: 1 })
+        Some(output::Fraction { num: 2, den: 1 })
     );
     // Implicit export: the scene is written too, and no notice is needed.
     assert!(dir.path().join("scenes/valley.png").exists());
@@ -1161,7 +1161,7 @@ fn longer_loop_prints_a_notice() {
     );
     assert_eq!(
         manifest.entry("/sequences/drift").unwrap().loop_seconds,
-        Some(export::Fraction { num: 5, den: 2 })
+        Some(output::Fraction { num: 5, den: 2 })
     );
 }
 
@@ -1200,8 +1200,8 @@ fn single_frames(dir: &Path) -> RenderOptions {
 #[test]
 fn single_frames_plan_a_directory_per_animation() {
     let ws = spin_sheet();
-    let plan = export::plan(&ws, &single_frames(Path::new("out"))).unwrap();
-    let paths: Vec<(&str, export::EntryKind)> = plan
+    let plan = output::plan(&ws, &single_frames(Path::new("out"))).unwrap();
+    let paths: Vec<(&str, output::EntryKind)> = plan
         .outputs
         .iter()
         .map(|o| (o.path.as_str(), o.kind))
@@ -1209,18 +1209,18 @@ fn single_frames_plan_a_directory_per_animation() {
     assert_eq!(
         paths,
         [
-            ("flipbooks/spin", export::EntryKind::FrameCollection),
-            ("sprites/a.png", export::EntryKind::Static)
+            ("flipbooks/spin", output::EntryKind::FrameCollection),
+            ("sprites/a.png", output::EntryKind::Static)
         ]
     );
     let safe = RenderOptions {
         safe_build: true,
         ..single_frames(Path::new("out"))
     };
-    let plan = export::plan(&ws, &safe).unwrap();
+    let plan = output::plan(&ws, &safe).unwrap();
     assert_eq!(
         plan.outputs[0].path,
-        format!("flipbooks/{}", export::id_hash("spin"))
+        format!("flipbooks/{}", output::id_hash("spin"))
     );
 }
 
@@ -1257,19 +1257,19 @@ fn single_frames_skip_the_apng_delay_check() {
         ] }],
         "exports": ["/scenes/s"]
     }));
-    let errors = export::plan(&ws, &options(Path::new("out"))).unwrap_err();
+    let errors = output::plan(&ws, &options(Path::new("out"))).unwrap_err();
     assert_eq!(
         common::render(&errors),
         "  /scenes/0: a frame at 1/83 s lasts 6805/716539 s, which APNG cannot store \
          exactly (denominator over 65535); it comes from combining the rates 83, 89, 97 fps\n"
     );
-    assert!(export::plan(&ws, &single_frames(Path::new("out"))).is_ok());
+    assert!(output::plan(&ws, &single_frames(Path::new("out"))).is_ok());
 }
 
 #[test]
 fn frame_collection_entry() {
     let dir = tempfile::tempdir().unwrap();
-    export::render(&spin_sheet(), &single_frames(dir.path())).unwrap();
+    output::render(&spin_sheet(), &single_frames(dir.path())).unwrap();
     let manifest: Value =
         serde_json::from_str(&std::fs::read_to_string(dir.path().join("manifest.json")).unwrap())
             .unwrap();
@@ -1306,7 +1306,7 @@ fn single_png_frames_are_still_images_of_the_animation() {
         scale: 2,
         ..single_frames(dir.path())
     };
-    let (_, manifest) = export::render(&ws, &opts).unwrap();
+    let (_, manifest) = output::render(&ws, &opts).unwrap();
     let expected =
         pixel_perfect::render::animate::Animation::new(&ws, Collection::Flipbooks, "spin")
             .unwrap()
@@ -1355,7 +1355,7 @@ fn single_webp_frames_are_still_images_of_the_animation() {
         single_frames: true,
         ..webp_options(dir.path())
     };
-    let (_, manifest) = export::render(&ws, &opts).unwrap();
+    let (_, manifest) = output::render(&ws, &opts).unwrap();
     let expected =
         pixel_perfect::render::animate::Animation::new(&ws, Collection::Flipbooks, "spin")
             .unwrap()
@@ -1382,13 +1382,13 @@ fn single_webp_frames_are_still_images_of_the_animation() {
 
 #[test]
 fn frame_names_are_zero_padded_to_the_last_index() {
-    assert_eq!(export::frame_name(0, 4), "0000");
-    assert_eq!(export::frame_name(3, 4), "0003");
-    assert_eq!(export::frame_name(9999, 10000), "9999");
-    assert_eq!(export::frame_name(0, 10001), "00000");
-    assert_eq!(export::frame_name(10000, 10001), "10000");
-    assert_eq!(export::frame_name(12344, 12345), "12344");
-    assert_eq!(export::frame_name(0, 1), "0000");
+    assert_eq!(output::frame_name(0, 4), "0000");
+    assert_eq!(output::frame_name(3, 4), "0003");
+    assert_eq!(output::frame_name(9999, 10000), "9999");
+    assert_eq!(output::frame_name(0, 10001), "00000");
+    assert_eq!(output::frame_name(10000, 10001), "10000");
+    assert_eq!(output::frame_name(12344, 12345), "12344");
+    assert_eq!(output::frame_name(0, 1), "0000");
 }
 
 #[test]
@@ -1420,7 +1420,7 @@ fn single_png_frames_are_all_rgba_when_their_colors_do_not_fit_one_palette() {
         "exports": ["/flipbooks/rich"]
     }));
     let dir = tempfile::tempdir().unwrap();
-    let (_, manifest) = export::render(&ws, &single_frames(dir.path())).unwrap();
+    let (_, manifest) = output::render(&ws, &single_frames(dir.path())).unwrap();
     let frames = manifest
         .entry("/flipbooks/rich")
         .unwrap()
@@ -1458,12 +1458,12 @@ fn age(path: &Path) -> std::time::SystemTime {
 fn identical_render_writes_nothing() {
     let ws = worksheet(json!([sprite("hero"), sprite("coin")]), None);
     let dir = tempfile::tempdir().unwrap();
-    let first = export::render_report(&ws, &options(dir.path())).unwrap();
+    let first = output::render_report(&ws, &options(dir.path())).unwrap();
     assert_eq!((first.written, first.unchanged), (3, 0));
     let hero = dir.path().join("sprites/hero.png");
     let manifest = dir.path().join("manifest.json");
     let (hero_time, manifest_time) = (age(&hero), age(&manifest));
-    let second = export::render_report(&ws, &options(dir.path())).unwrap();
+    let second = output::render_report(&ws, &options(dir.path())).unwrap();
     assert_eq!((second.written, second.unchanged), (0, 3));
     assert_eq!(mtime(&hero), hero_time);
     assert_eq!(mtime(&manifest), manifest_time);
@@ -1473,7 +1473,7 @@ fn identical_render_writes_nothing() {
 fn only_changed_files_are_rewritten() {
     let dir = tempfile::tempdir().unwrap();
     let before = worksheet(json!([sprite("hero"), sprite("coin")]), None);
-    export::render(&before, &options(dir.path())).unwrap();
+    output::render(&before, &options(dir.path())).unwrap();
     let (hero, coin) = (
         dir.path().join("sprites/hero.png"),
         dir.path().join("sprites/coin.png"),
@@ -1484,7 +1484,7 @@ fn only_changed_files_are_rewritten() {
         json!([sprite("hero"), { "id": "coin", "_palette": "p", "lines": ["rrr", "ggg"] }]),
         None,
     );
-    let report = export::render_report(&after, &options(dir.path())).unwrap();
+    let report = output::render_report(&after, &options(dir.path())).unwrap();
     assert_eq!((report.written, report.unchanged), (1, 2));
     assert_eq!(mtime(&hero), hero_time);
     assert_ne!(mtime(&coin), coin_time);
@@ -1502,7 +1502,7 @@ fn different_file_is_overwritten_in_place() {
         use std::os::unix::fs::MetadataExt;
         std::fs::metadata(&hero).unwrap().ino()
     };
-    let report = export::render_report(&ws, &options(dir.path())).unwrap();
+    let report = output::render_report(&ws, &options(dir.path())).unwrap();
     assert_eq!(report.written, 2);
     assert_eq!(&std::fs::read(&hero).unwrap()[1..4], b"PNG");
     #[cfg(unix)]
@@ -1521,7 +1521,7 @@ fn selecting(dir: &Path, ids: &[&str]) -> RenderOptions {
     }
 }
 
-fn manifest_ids(manifest: &export::Manifest) -> Vec<&str> {
+fn manifest_ids(manifest: &output::Manifest) -> Vec<&str> {
     manifest.files.iter().map(|e| e.id.as_str()).collect()
 }
 
@@ -1536,7 +1536,7 @@ fn ids_select_resources_instead_of_exports() {
             dir.path(),
             &["/sprites/eagle", "/sprites/dog", "/sprites/eagle"],
         );
-        let (_, manifest) = export::render(&ws, &opts).unwrap();
+        let (_, manifest) = output::render(&ws, &opts).unwrap();
         assert_eq!(manifest_ids(&manifest), ["/sprites/dog", "/sprites/eagle"]);
         assert_eq!(
             files(dir.path()),
@@ -1559,8 +1559,8 @@ fn ids_write_what_the_same_exports_would() {
             single_frames: single,
             ..selecting(b.path(), &pointers)
         };
-        export::render(&ws, &exported).unwrap();
-        export::render(&ws, &selected).unwrap();
+        output::render(&ws, &exported).unwrap();
+        output::render(&ws, &selected).unwrap();
         assert_eq!(contents(a.path()), contents(b.path()));
     }
 }
@@ -1569,10 +1569,10 @@ fn ids_write_what_the_same_exports_would() {
 fn a_selection_leaves_other_files_alone() {
     let ws = worksheet(json!([sprite("hero"), sprite("coin")]), None);
     let dir = tempfile::tempdir().unwrap();
-    export::render(&ws, &options(dir.path())).unwrap();
+    output::render(&ws, &options(dir.path())).unwrap();
     let hero = dir.path().join("sprites/hero.png");
     let (bytes, time) = (std::fs::read(&hero).unwrap(), age(&hero));
-    let (_, manifest) = export::render(&ws, &selecting(dir.path(), &["/sprites/coin"])).unwrap();
+    let (_, manifest) = output::render(&ws, &selecting(dir.path(), &["/sprites/coin"])).unwrap();
     assert_eq!(manifest_ids(&manifest), ["/sprites/coin"]);
     assert_eq!(std::fs::read(&hero).unwrap(), bytes);
     assert_eq!(mtime(&hero), time);
@@ -1586,9 +1586,9 @@ fn a_selected_id_can_contain_a_slash() {
         safe_build: true,
         ..selecting(dir.path(), &["/sprites/ui/button"])
     };
-    let (_, manifest) = export::render(&ws, &opts).unwrap();
+    let (_, manifest) = output::render(&ws, &opts).unwrap();
     assert_eq!(manifest_ids(&manifest), ["/sprites/ui/button"]);
-    let path = format!("sprites/{}.png", export::id_hash("ui/button"));
+    let path = format!("sprites/{}.png", output::id_hash("ui/button"));
     assert_eq!(files(dir.path()), ["manifest.json", path.as_str()]);
 }
 
@@ -1612,7 +1612,7 @@ fn every_unknown_id_is_reported_and_nothing_written() {
         })
         .collect();
     assert_eq!(reported, unknown);
-    assert!(export::render(&ws, &opts).is_err());
+    assert!(output::render(&ws, &opts).is_err());
     assert!(files(dir.path()).is_empty());
 }
 
@@ -1626,13 +1626,13 @@ fn cleaning(dir: &Path) -> RenderOptions {
 }
 
 /// Renders `ids` as sprites, with `--clean`.
-fn clean_render(dir: &Path, ids: &[&str]) -> export::RenderReport {
+fn clean_render(dir: &Path, ids: &[&str]) -> output::RenderReport {
     let sprites: Vec<Value> = ids.iter().map(|id| sprite(id)).collect();
-    export::render_report(&worksheet(json!(sprites), None), &cleaning(dir)).unwrap()
+    output::render_report(&worksheet(json!(sprites), None), &cleaning(dir)).unwrap()
 }
 
 /// What the render removed, relative to `dir`.
-fn removed(report: &export::RenderReport, dir: &Path) -> Vec<String> {
+fn removed(report: &output::RenderReport, dir: &Path) -> Vec<String> {
     report
         .removed
         .iter()
@@ -1664,7 +1664,7 @@ fn without_clean_old_files_stay() {
     let dir = tempfile::tempdir().unwrap();
     for id in ["hero", "knight"] {
         let ws = worksheet(json!([sprite(id)]), None);
-        let report = export::render_report(&ws, &options(dir.path())).unwrap();
+        let report = output::render_report(&ws, &options(dir.path())).unwrap();
         assert_eq!(report.clean_skipped, None);
         assert!(report.removed.is_empty());
         assert_eq!(report.manifest.files.len(), 1);
@@ -1682,7 +1682,7 @@ fn clean_after_changing_options() {
             clean: true,
             ..opts
         };
-        let report = export::render_report(&ws, &opts).unwrap();
+        let report = output::render_report(&ws, &opts).unwrap();
         removed(&report, dir.path())
     };
     render(single_frames(dir.path()));
@@ -1724,7 +1724,7 @@ fn clean_keeps_what_the_manifest_never_listed() {
     let ws = common::load(json!({
         "palettes": [{ "id": "p", "colors": [{ "char": "r", "rgba": [255, 0, 0] }] }]
     }));
-    let report = export::render_report(&ws, &cleaning(dir.path())).unwrap();
+    let report = output::render_report(&ws, &cleaning(dir.path())).unwrap();
     assert_eq!(removed(&report, dir.path()), ["sprites/hero.png"]);
     assert_eq!(
         files(dir.path()),
@@ -1801,7 +1801,7 @@ fn an_invalid_previous_manifest_does_not_matter_without_clean() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("manifest.json"), "not json").unwrap();
     let ws = worksheet(json!([sprite("hero")]), None);
-    let report = export::render_report(&ws, &options(dir.path())).unwrap();
+    let report = output::render_report(&ws, &options(dir.path())).unwrap();
     assert_eq!(report.clean_skipped, None);
     assert!(manifest::read(dir.path()).unwrap().is_some());
 }
@@ -1812,7 +1812,7 @@ fn a_failed_render_cleans_nothing() {
     clean_render(dir.path(), &["hero"]);
     let before = contents(dir.path());
     let ws = worksheet(json!([sprite("knight"), sprite("ui/button")]), None);
-    assert!(export::render_report(&ws, &cleaning(dir.path())).is_err());
+    assert!(output::render_report(&ws, &cleaning(dir.path())).is_err());
     assert_eq!(contents(dir.path()), before);
 }
 

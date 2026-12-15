@@ -13,8 +13,8 @@ use std::path::PathBuf;
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use pixel_perfect::common::schema;
-use pixel_perfect::export::{self, OutputFormat, RenderOptions};
 use pixel_perfect::import;
+use pixel_perfect::output::{self, OutputFormat, RenderOptions};
 use pixel_perfect::worksheet::model::{Collection, split_pointer};
 
 /// Renders lossless pixel art from declarative worksheets.
@@ -233,7 +233,7 @@ fn format_parser() -> impl TypedValueParser<Value = OutputFormat> {
 }
 
 fn parse_max_image_size(text: &str) -> Result<MaxImageSize, String> {
-    export::parse_size(text).map(MaxImageSize)
+    output::parse_size(text).map(MaxImageSize)
 }
 
 fn parse_pointer(text: &str) -> Result<String, String> {

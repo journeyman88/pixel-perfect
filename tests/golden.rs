@@ -14,7 +14,7 @@ mod images;
 use std::path::{Path, PathBuf};
 
 use pixel_perfect::codec::png;
-use pixel_perfect::export::{self, OutputFormat, RenderOptions};
+use pixel_perfect::output::{self, OutputFormat, RenderOptions};
 
 fn render_to(
     fixture: &str,
@@ -40,7 +40,7 @@ fn render_to(
         ids: None,
         clean: false,
     };
-    export::render(&ws, &options).unwrap();
+    output::render(&ws, &options).unwrap();
 }
 
 /// Files under `dir`, relative, sorted.
