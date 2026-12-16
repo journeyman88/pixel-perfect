@@ -19,7 +19,7 @@ follows:
 - `position`, present when the message concerns a file: `file` is the path as
   given on the command line or, for a file reached through `imports`, the
   directory part of the importing file's `file` joined with the `fromPath`
-  as written, without normalizing it (an absolute `fromPath` as written);
+  as written, without normalizing it;
   for a file reached by several imports, the first one found in a
   depth-first walk of the imports in array order from the root worksheet; `pointer` is a JSON Pointer, `""` for the root,
   when the location is a node: into the worksheet data model for a
@@ -150,6 +150,7 @@ The codes SHALL be:
 | `PP-000045` | `imports` | `cycle` | error | A worksheet imports itself, directly or through other worksheets. |
 | `PP-000046` | `imports` | `unknown-resource` | error | An `allowed` pointer that names nothing the imported worksheet defines or imports. |
 | `PP-000047` | `imports` | `collision` | error | An imported resource whose `id` is taken, in its collection, by a different local or imported resource. |
+| `PP-000048` | `imports` | `absolute-path` | error | A `fromPath` that is not a relative path. |
 | `PP-FFFFFF` | `internal` | `panic` | error | The engine panicked: a bug, not a problem of the input (see "Panics"). |
 
 Every message the CLI writes SHALL have exactly one code from this table, or

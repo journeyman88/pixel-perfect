@@ -3,8 +3,8 @@
 ### Requirement: Import declaration
 The schema SHALL accept an optional top-level `imports` array of at least one
 `import` object. An `import` SHALL have:
-- `fromPath`, required: a non-empty string, the path of the worksheet to
-  import from;
+- `fromPath`, required: a non-empty string, the relative path of the
+  worksheet to import from (see "Locating imported files");
 - `allowed`, required: a non-empty array of unique strings, each a pointer
   `/<collection>/<id>` with `<collection>` one of `palettes`, `sprites`,
   `flipbooks`, `panels`, `timelines`, `scenes` and `sequences` and a
@@ -20,8 +20,8 @@ In this specification:
   through `imports`, transitively;
 - the *scope* of a file is its own resources plus the resources its imports
   make visible to it (see "Imported resources");
-- a resource's *identity* is the canonical path of the file that defines it,
-  its collection and its `id`.
+- a resource's *identity* is the real path (absolute, with symbolic links
+  resolved) of the file that defines it, its collection and its `id`.
 
 #### Scenario: Valid import
 - **WHEN** a worksheet has `imports: [{ fromPath: "lib/colors.yaml", allowed: ["/palettes/night", "/sprites/moon"] }]`
@@ -45,13 +45,18 @@ In this specification:
 
 ### Requirement: Locating imported files
 `fromPath` SHALL be resolved against the directory of the file that contains
-the import, not against the working directory. An absolute `fromPath` SHALL be
-used as is. The imported file's format SHALL follow its extension as for any
+the import, not against the working directory. `fromPath` SHALL be a
+relative path on every platform: it SHALL NOT start with `/` or `\`, and SHALL
+NOT start with a drive or device prefix (such as `C:`, `C:\` or `\\server\`).
+The schema SHALL reject the common cases with a `pattern`; the engine SHALL
+check the rule fully and report a violation as `PP-000048`
+(`imports/absolute-path`) at that `fromPath`. Segments `..` SHALL be allowed,
+so a file may import from a sibling directory. The imported file's format SHALL follow its extension as for any
 worksheet (see the worksheet-loading capability), independently of the
 importing file's format.
 
-Two imports SHALL name the same file when their resolved paths have the same
-canonical path, after symbolic links are followed.
+Files SHALL be identified by their real path. Two imports SHALL name the same
+file when their resolved paths have the same real path.
 
 An imported file that does not exist or cannot be read SHALL be reported as
 `PP-000026` (`input/unreadable`), and one whose extension maps to no format as
@@ -61,6 +66,14 @@ pointer of that `fromPath`.
 #### Scenario: Relative to the importing file
 - **WHEN** `art/scene.json` imports `fromPath: "lib/colors.yaml"` and `pixel-perfect render art/scene.json` runs from the parent of `art/`
 - **THEN** `art/lib/colors.yaml` is loaded
+
+#### Scenario: Sibling directory
+- **WHEN** `art/scene.json` imports `fromPath: "../shared/colors.yaml"`
+- **THEN** `shared/colors.yaml` is loaded
+
+#### Scenario: Absolute path
+- **WHEN** an import has `fromPath` `"/home/user/lib.json"` or `"C:\\lib.json"`
+- **THEN** validation fails, with a schema violation or `PP-000048`, pointing to that `fromPath`
 
 #### Scenario: Mixed formats
 - **WHEN** a TOML worksheet imports from a YAML worksheet
@@ -80,17 +93,23 @@ with the same syntax, schema and semantic checks as the root worksheet, its
 own `imports` included. Its problems SHALL be reported in that file. A file
 reached by several imports SHALL be loaded, validated and reported once.
 
-Semantic validation of a file SHALL run only when that file and every file of
-the import graph below it passed schema validation and the checks of this
-capability. A file whose imports fail SHALL report no semantic errors of its
-own.
+Semantic validation SHALL run once over the whole import graph, and only
+when every file of the graph passed syntax and schema validation and the
+checks of this capability that concern files and imports (relative paths,
+readable files, cycles, `allowed` pointers, collisions). Each resource SHALL
+be validated once, and its problems reported in the file that defines it, at
+its pointer there.
 
 The `exports` of a file other than the root worksheet SHALL be validated and
 then ignored.
 
 #### Scenario: Error in an imported file
 - **WHEN** `scene.json` imports `lib/hero.json`, whose sprite `hero` has a row of a different width
-- **THEN** validation fails with `PP-000011` in `lib/hero.json` at that row, and `scene.json` reports no semantic error
+- **THEN** validation fails with `PP-000011` in `lib/hero.json` at that row
+
+#### Scenario: Import problem blocks semantic checks
+- **WHEN** `scene.json` has an `allowed` pointer that names nothing, and one of its sprites has a row of a different width
+- **THEN** `PP-000046` is reported and `PP-000011` is not
 
 #### Scenario: Unused resource still validated
 - **WHEN** an imported file has a sprite with an unknown `_palette` that is not in `allowed` and not used by any allowed resource

@@ -9,7 +9,8 @@ exposing everything those files contain.
 ## What Changes
 
 - New top-level `imports` array in the worksheet schema. Each entry is an
-  `import` object with `fromPath` (path of another worksheet), `allowed`
+  `import` object with `fromPath` (relative path of another worksheet, from
+  the importing file's directory), `allowed`
   (explicit pointers `/<collection>/<id>` of the resources to import, any
   collection including `palettes`) and an optional `description`.
 - `palettes` is no longer required at the root: a worksheet may rely only on
@@ -22,7 +23,8 @@ exposing everything those files contain.
   importing worksheet.
 - Imports are transitive: a resource that file B imports is a resource of B,
   and A may import it from B.
-- New errors: an import cycle between files, an `allowed` pointer that names
+- New errors: a `fromPath` that is not relative, an import cycle between
+  files, an `allowed` pointer that names
   nothing in the imported file, and an imported id that collides with a local
   id or with an id imported from another file. The same resource reached
   through two import paths is not a collision. There are no aliases in this
