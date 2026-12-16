@@ -8,7 +8,7 @@ mod common;
 use std::path::Path;
 
 use common::fixture;
-use pixel_perfect::input::{self, Format};
+use pixel_perfect::worksheet::input::{self, Format};
 use pixel_perfect::{Code, LoadError, Location};
 
 fn read(relative: &str) -> String {

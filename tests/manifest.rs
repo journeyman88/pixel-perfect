@@ -7,8 +7,8 @@ mod common;
 
 use std::path::Path;
 
-use pixel_perfect::export::{self, OutputFormat, RenderOptions};
-use pixel_perfect::manifest::{self, Paths, Problem};
+use pixel_perfect::output::manifest::{self, Paths, Problem};
+use pixel_perfect::output::{self, OutputFormat, RenderOptions};
 use serde_json::{Value, json};
 
 fn read_text(text: &str) -> Result<Option<Paths>, Problem> {
@@ -129,7 +129,7 @@ fn written_manifests_read_back() {
             ids: None,
             clean: false,
         };
-        let (_, written) = export::render(&ws, &options).unwrap();
+        let (_, written) = output::render(&ws, &options).unwrap();
         let paths = manifest::read(dir.path()).unwrap().unwrap();
         assert_eq!(paths, written.paths());
         assert!(!listed(&paths).is_empty());

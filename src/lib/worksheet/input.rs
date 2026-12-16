@@ -10,7 +10,7 @@ use std::path::Path;
 use serde::de::{DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value};
 
-use crate::error::{Code, Diagnostic, Location};
+use crate::common::error::{Code, Diagnostic, Location};
 
 /// A supported worksheet text format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

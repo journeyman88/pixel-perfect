@@ -13,7 +13,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use pixel_perfect::schema::WORKSHEET_SCHEMA;
+use pixel_perfect::common::schema::WORKSHEET_SCHEMA;
 
 /// Name of the skill, and of the directory `install` writes it to.
 pub const NAME: &str = "pixel-perfect";

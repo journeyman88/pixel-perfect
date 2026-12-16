@@ -9,9 +9,8 @@ mod common;
 use std::path::Path;
 
 use common::{assert_error, load};
-use pixel_perfect::export::{
-    self, DEFAULT_MAX_IMAGE_SIZE, OutputFormat, RenderOptions, parse_size,
-};
+use pixel_perfect::common::DEFAULT_MAX_IMAGE_SIZE;
+use pixel_perfect::output::{self, OutputFormat, RenderOptions, parse_size};
 use serde_json::{Value, json};
 
 #[test]
@@ -47,9 +46,9 @@ fn parse_rejects_invalid_sizes() {
 
 #[test]
 fn human_sizes() {
-    assert_eq!(export::human_size(1 << 30), "1 GiB");
-    assert_eq!(export::human_size(20000 * 20000 * 4), "1.49 GiB");
-    assert_eq!(export::human_size(512), "512 B");
+    assert_eq!(output::human_size(1 << 30), "1 GiB");
+    assert_eq!(output::human_size(20000 * 20000 * 4), "1.49 GiB");
+    assert_eq!(output::human_size(512), "512 B");
 }
 
 fn options(scale: u32, max_image_size: Option<u64>) -> RenderOptions {
@@ -85,7 +84,7 @@ const DEFAULT: Option<u64> = Some(DEFAULT_MAX_IMAGE_SIZE);
 #[test]
 fn default_limit_exceeded() {
     let ws = sheet(json!([panel(20000, 20000)]), json!(["/panels/big"]));
-    let errors = export::plan(&ws, &options(1, DEFAULT)).unwrap_err();
+    let errors = output::plan(&ws, &options(1, DEFAULT)).unwrap_err();
     assert_error(
         &errors,
         "/panels/0",
@@ -98,8 +97,8 @@ fn default_limit_exceeded() {
 #[test]
 fn limit_applies_after_scale() {
     let ws = sheet(json!([panel(4096, 4096)]), json!(["/panels/big"]));
-    assert!(export::plan(&ws, &options(1, DEFAULT)).is_ok());
-    let errors = export::plan(&ws, &options(8, DEFAULT)).unwrap_err();
+    assert!(output::plan(&ws, &options(1, DEFAULT)).is_ok());
+    let errors = output::plan(&ws, &options(8, DEFAULT)).unwrap_err();
     assert_error(
         &errors,
         "/panels/0",
@@ -114,7 +113,7 @@ fn intermediate_image() {
           "transforms": [{ "kind": "scale", "width": 30000, "height": 30000 }] }
     ] });
     let ws = sheet(json!([small]), json!(["/panels/small"]));
-    let errors = export::plan(&ws, &options(1, DEFAULT)).unwrap_err();
+    let errors = output::plan(&ws, &options(1, DEFAULT)).unwrap_err();
     assert_error(
         &errors,
         "/panels/0/elements/0/transforms/0",
@@ -130,7 +129,7 @@ fn intermediate_image_after_tile() {
           "transforms": [{ "kind": "tile", "width": 30000, "height": 30000 }] }
     ] });
     let ws = sheet(json!([small]), json!(["/panels/small"]));
-    let errors = export::plan(&ws, &options(1, DEFAULT)).unwrap_err();
+    let errors = output::plan(&ws, &options(1, DEFAULT)).unwrap_err();
     assert_error(
         &errors,
         "/panels/0/elements/0/transforms/0",
@@ -146,7 +145,7 @@ fn hidden_elements_are_not_checked() {
           "transforms": [{ "kind": "scale", "width": 30000, "height": 30000 }] }
     ] });
     let ws = sheet(json!([small]), json!(["/panels/small"]));
-    assert!(export::plan(&ws, &options(1, DEFAULT)).is_ok());
+    assert!(output::plan(&ws, &options(1, DEFAULT)).is_ok());
 }
 
 #[test]
@@ -163,7 +162,7 @@ fn scene_checks_its_panels_and_canvas() {
         ],
         "exports": ["/scenes/s", "/panels/big"]
     }));
-    let errors = export::plan(&ws, &options(1, DEFAULT)).unwrap_err();
+    let errors = output::plan(&ws, &options(1, DEFAULT)).unwrap_err();
     assert_error(&errors, "/scenes/0", "scene \"s\" is 30000x30000");
     assert_error(&errors, "/panels/0", "panel \"big\" is 20000x20000");
     assert_eq!(
@@ -176,13 +175,13 @@ fn scene_checks_its_panels_and_canvas() {
 #[test]
 fn raised_limit() {
     let ws = sheet(json!([panel(20000, 20000)]), json!(["/panels/big"]));
-    assert!(export::plan(&ws, &options(1, Some(2 << 30))).is_ok());
+    assert!(output::plan(&ws, &options(1, Some(2 << 30))).is_ok());
 }
 
 #[test]
 fn no_limit() {
     let ws = sheet(json!([panel(20000, 20000)]), json!(["/panels/big"]));
-    assert!(export::plan(&ws, &options(64, None)).is_ok());
+    assert!(output::plan(&ws, &options(64, None)).is_ok());
 }
 
 #[test]
@@ -191,7 +190,7 @@ fn limit_applies_to_sprites() {
         "palettes": [{ "id": "p", "colors": [{ "char": "r", "rgba": [255, 0, 0] }] }],
         "sprites": [{ "id": "a", "_palette": "p", "lines": ["r"] }]
     }));
-    let errors = export::plan(&ws, &options(1, Some(3))).unwrap_err();
+    let errors = output::plan(&ws, &options(1, Some(3))).unwrap_err();
     assert_error(
         &errors,
         "/sprites/0",
@@ -205,7 +204,7 @@ fn nothing_is_written_when_the_limit_is_exceeded() {
     let dir = tempfile::tempdir().unwrap();
     let mut opts = options(1, DEFAULT);
     opts.output_path = dir.path().join("out");
-    assert!(export::render(&ws, &opts).is_err());
+    assert!(output::render(&ws, &opts).is_err());
     assert!(!opts.output_path.exists());
 }
 
@@ -239,7 +238,7 @@ fn appended_transform() {
         json!([{ "kind": "appendTransforms", "_element": "hero",
         "transforms": [{ "kind": "scale", "width": 30000, "height": 30000 }], "at": 5 }]),
     );
-    let errors = export::plan(&ws, &options(1, DEFAULT)).unwrap_err();
+    let errors = output::plan(&ws, &options(1, DEFAULT)).unwrap_err();
     assert_error(
         &errors,
         "/timelines/0/transitions/0/transforms/0",
@@ -257,7 +256,7 @@ fn appended_tile() {
         json!([{ "kind": "appendTransforms", "_element": "hero",
         "transforms": [{ "kind": "tile", "width": 30000, "height": 30000 }], "at": 5 }]),
     );
-    let errors = export::plan(&ws, &options(1, DEFAULT)).unwrap_err();
+    let errors = output::plan(&ws, &options(1, DEFAULT)).unwrap_err();
     assert_error(
         &errors,
         "/timelines/0/transitions/0/transforms/0",
@@ -279,7 +278,7 @@ fn hidden_element_of_a_timeline_is_checked() {
             "transitions": [{ "kind": "setVisible", "_element": "hero", "value": true, "at": 5 }] }],
         "exports": ["/timelines/tl"]
     }));
-    let errors = export::plan(&ws, &options(1, DEFAULT)).unwrap_err();
+    let errors = output::plan(&ws, &options(1, DEFAULT)).unwrap_err();
     assert_error(&errors, "/panels/0/elements/0/transforms/0", "30000x30000");
 }
 
@@ -297,7 +296,7 @@ fn long_animation() -> pixel_perfect::ResolvedWorksheet {
 
 #[test]
 fn long_animation_exceeds_the_limit() {
-    let errors = export::plan(&long_animation(), &options(1, DEFAULT)).unwrap_err();
+    let errors = output::plan(&long_animation(), &options(1, DEFAULT)).unwrap_err();
     assert_error(&errors, "/timelines/0", "more than 1024 frames of 512x512");
     assert_error(
         &errors,
@@ -308,12 +307,12 @@ fn long_animation_exceeds_the_limit() {
 
 #[test]
 fn long_animation_fits_a_raised_limit() {
-    assert!(export::plan(&long_animation(), &options(1, Some(2 << 30))).is_ok());
+    assert!(output::plan(&long_animation(), &options(1, Some(2 << 30))).is_ok());
 }
 
 #[test]
 fn no_limit_for_animations() {
-    assert!(export::plan(&long_animation(), &options(1, None)).is_ok());
+    assert!(output::plan(&long_animation(), &options(1, None)).is_ok());
 }
 
 #[test]
@@ -329,8 +328,8 @@ fn animation_frames_are_counted_before_scale() {
         json!([{ "kind": "moveTo", "_element": "hero",
         "coordinates": [31, 31], "start": 0, "duration": 999 }]),
     );
-    assert!(export::plan(&ws, &options(16, Some(4 << 20))).is_ok());
-    let errors = export::plan(&ws, &options(16, Some(2 << 20))).unwrap_err();
+    assert!(output::plan(&ws, &options(16, Some(4 << 20))).is_ok());
+    let errors = output::plan(&ws, &options(16, Some(2 << 20))).unwrap_err();
     assert_error(
         &errors,
         "/timelines/0",
@@ -351,10 +350,10 @@ fn scaled_animation_fits_although_its_final_frames_would_not() {
         json!([{ "kind": "moveTo", "_element": "hero",
         "coordinates": [255, 255], "start": 0, "duration": 379 }]),
     );
-    assert!(export::plan(&ws, &options(4, DEFAULT)).is_ok());
+    assert!(output::plan(&ws, &options(4, DEFAULT)).is_ok());
     // It does have more than 256 frames before merging: as many 4 MiB final
     // frames as 1 GiB holds. Counted on final frames, it would be rejected.
-    assert!(export::plan(&ws, &options(1, Some(64 << 20))).is_err());
+    assert!(output::plan(&ws, &options(1, Some(64 << 20))).is_err());
 }
 
 #[test]
@@ -363,6 +362,6 @@ fn long_animation_exceeds_the_limit_with_single_frames() {
         single_frames: true,
         ..options(1, DEFAULT)
     };
-    let errors = export::plan(&long_animation(), &opts).unwrap_err();
+    let errors = output::plan(&long_animation(), &opts).unwrap_err();
     assert_error(&errors, "/timelines/0", "--max-image-size");
 }

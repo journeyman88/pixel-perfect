@@ -11,13 +11,12 @@ use foldhash::fast::FixedState;
 use png::{BitDepth, ColorType, Transformations};
 use rayon::prelude::*;
 
-use crate::animate::Animation;
 use crate::codec::delta::{self, Rect};
 use crate::codec::{AnimationEncoder, EncodeError, ImageDecoder, ImageEncoder, SharedEncoder};
-use crate::error::Code;
-use crate::model::Rgba;
-use crate::raster::{Image, TRANSPARENT};
-use crate::time;
+use crate::common::error::Code;
+use crate::common::frames::{FrameSequence, segments};
+use crate::common::math::reduced;
+use crate::common::{Image, Rgba, TRANSPARENT};
 
 /// PNG, and APNG for animations.
 pub(crate) struct Png;
@@ -118,14 +117,18 @@ impl ImageDecoder for Png {
 }
 
 impl AnimationEncoder for Png {
+    fn max_frames(&self) -> usize {
+        MAX_FRAMES
+    }
+
     /// Every segment can be written as an exact delay.
-    fn check(&self, animation: &Animation, ticks: &[u64]) -> Result<(), (Code, String)> {
-        let Some((tick, len)) = animation.delay_overflow(ticks) else {
+    fn check(&self, seq: &dyn FrameSequence, ticks: &[u64]) -> Result<(), (Code, String)> {
+        let Some((tick, len)) = delay_overflow(seq, ticks) else {
             return Ok(());
         };
-        let (at_num, at_den) = time::reduced(tick, animation.clock);
-        let (num, den) = time::reduced(len, animation.clock);
-        let rates: Vec<String> = animation.rates.iter().map(u32::to_string).collect();
+        let (at_num, at_den) = reduced(tick, seq.clock());
+        let (num, den) = reduced(len, seq.clock());
+        let rates: Vec<String> = seq.rates().iter().map(u32::to_string).collect();
         Err((
             Code::AnimationApngDelay,
             format!(
@@ -135,13 +138,12 @@ impl AnimationEncoder for Png {
         ))
     }
 
-    fn encode(&self, animation: &Animation, scale: u32) -> Result<(Vec<u8>, usize), EncodeError> {
-        let frames: Vec<(Image, Vec<(u16, u16)>)> = animation
-            .frames()
+    fn encode(&self, seq: &dyn FrameSequence, scale: u32) -> Result<(Vec<u8>, usize), EncodeError> {
+        let frames: Vec<(Image, Vec<(u16, u16)>)> = apng_frames(seq)
             .into_iter()
             .map(|(image, ticks)| {
-                let delays = time::delays(ticks, animation.clock)
-                    .expect("the export plan checked every delay");
+                let delays =
+                    delays(ticks, seq.clock()).expect("the export plan checked every delay");
                 (image, delays)
             })
             .collect();
@@ -151,6 +153,64 @@ impl AnimationEncoder for Png {
             .collect();
         Ok((apng_scaled(&frames, scale), frames.len()))
     }
+}
+
+/// Most frames an APNG can hold (`num_frames` is a 31-bit value).
+pub const MAX_FRAMES: usize = (1 << 31) - 1;
+
+/// Largest value of an APNG `delay_num` or `delay_den`.
+pub const MAX_DELAY_PART: u64 = u16::MAX as u64;
+
+/// True if a frame of `ticks` can be written with an APNG denominator.
+pub fn delay_fits(ticks: u64, clock: u64) -> bool {
+    reduced(ticks, clock).1 <= MAX_DELAY_PART
+}
+
+/// APNG delays (`delay_num`, `delay_den`) for a frame of `ticks` on a clock of
+/// `clock` ticks per second: the reduced fraction, split into several delays
+/// when the numerator does not fit in 16 bits. Returns `None` if the
+/// denominator does not fit.
+pub fn delays(ticks: u64, clock: u64) -> Option<Vec<(u16, u16)>> {
+    let (n, d) = reduced(ticks, clock);
+    let d16 = u16::try_from(d).ok()?;
+    let mut out = vec![(u16::MAX, d16); (n / MAX_DELAY_PART) as usize];
+    let rest = n % MAX_DELAY_PART;
+    if rest != 0 {
+        let (rn, rd) = reduced(rest, d);
+        out.push((rn as u16, rd as u16));
+    }
+    Some(out)
+}
+
+/// The first pair of consecutive change ticks of `seq` whose distance cannot
+/// be written as an APNG delay, as `(tick, ticks until the next change)`.
+pub fn delay_overflow(seq: &dyn FrameSequence, ticks: &[u64]) -> Option<(u64, u64)> {
+    segments(ticks, seq.loop_len()).find(|&(_, len)| !delay_fits(len, seq.clock()))
+}
+
+/// The frames of one loop of `seq` with their durations in ticks, merging
+/// consecutive identical frames when the merged delay still fits APNG.
+///
+/// Panics if `seq` has more than [`MAX_FRAMES`] change ticks: the export plan
+/// rejects it first.
+pub fn apng_frames(seq: &dyn FrameSequence) -> Vec<(Image, u64)> {
+    let clock = seq.clock();
+    let ticks = seq
+        .change_ticks(MAX_FRAMES)
+        .expect("the export plan bounds the frame count");
+    let segments: Vec<(u64, u128)> = segments(&ticks, seq.loop_len())
+        .map(|(tick, len)| (tick, u128::from(len)))
+        .collect();
+    seq.render_segments(&segments, &|a, b| {
+        let sum = a + b;
+        u64::try_from(sum)
+            .is_ok_and(|s| delay_fits(s, clock))
+            .then_some(sum)
+    })
+    .into_iter()
+    // At most `loop_len`, a `u64`.
+    .map(|(image, ticks)| (image, ticks as u64))
+    .collect()
 }
 
 /// Hash maps keyed by color, looked up once or more per pixel. The default
@@ -554,6 +614,14 @@ fn pack_indices(image: &Image, index: &ColorMap<u8>, bit_depth: u8) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delays_split_long_numerators() {
+        assert_eq!(delays(6, 24), Some(vec![(1, 4)]));
+        assert_eq!(delays(70000, 1), Some(vec![(65535, 1), (4465, 1)]));
+        assert_eq!(delays(65535 * 2, 1), Some(vec![(65535, 1), (65535, 1)]));
+        assert_eq!(delays(1, 716_539), None);
+    }
     use std::io::Read;
 
     const RED: Rgba = Rgba([255, 0, 0, 255]);

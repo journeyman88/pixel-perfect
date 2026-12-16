@@ -48,7 +48,7 @@ fn precomposed_wide_and_rtl_chars_are_accepted() {
         let mut doc = full();
         set(&mut doc, "/palettes/0/colors/0/char", json!(c));
         assert!(
-            pixel_perfect::schema::validate(&doc).is_empty(),
+            pixel_perfect::common::schema::validate(&doc).is_empty(),
             "{c:?} should pass the schema"
         );
     }
@@ -252,15 +252,15 @@ fn empty_or_non_string_description_is_rejected() {
 
 fn sequence_doc() -> serde_json::Value {
     let text = std::fs::read_to_string(common::fixture("valid/sequence.yaml")).unwrap();
-    pixel_perfect::input::parse(&text, pixel_perfect::Format::Yaml).unwrap()
+    pixel_perfect::worksheet::input::parse(&text, pixel_perfect::Format::Yaml).unwrap()
 }
 
 #[test]
 fn sequence_fixture_is_valid() {
-    assert!(pixel_perfect::schema::validate(&sequence_doc()).is_empty());
+    assert!(pixel_perfect::common::schema::validate(&sequence_doc()).is_empty());
     let mut doc = sequence_doc();
     doc["exports"] = json!(["/sequences/drift"]);
-    assert!(pixel_perfect::schema::validate(&doc).is_empty());
+    assert!(pixel_perfect::common::schema::validate(&doc).is_empty());
 }
 
 #[test]
@@ -272,7 +272,7 @@ fn removed_action_kinds_are_rejected() {
     ] {
         let mut doc = sequence_doc();
         set(&mut doc, "/sequences/0/actions/0", action);
-        let errors = pixel_perfect::schema::validate(&doc);
+        let errors = pixel_perfect::common::schema::validate(&doc);
         assert!(
             errors
                 .iter()
@@ -305,7 +305,7 @@ fn action_targets_layers_not_elements() {
 
 #[test]
 fn embedded_schemas_are_the_files_of_the_schema_directory() {
-    use pixel_perfect::schema;
+    use pixel_perfect::common::schema;
     for (embedded, file) in [
         (schema::WORKSHEET_SCHEMA, "worksheet.schema.json"),
         (schema::MANIFEST_SCHEMA, "manifest.schema.json"),

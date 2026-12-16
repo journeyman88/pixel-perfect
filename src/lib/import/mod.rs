@@ -6,7 +6,7 @@
 //!
 //! Pipeline: validate the original worksheet; decode the PNG
 //! ([`crate::codec::decode`]) and downscale it ([`image`]); build the palette and lines ([`entries`]); insert them
-//! ([`crate::edit`]); verify the result four ways; then write it atomically.
+//! ([`crate::worksheet::edit`]); verify the result four ways; then write it atomically.
 //! Nothing touches the disk before every check has passed.
 
 pub mod alphabet;
@@ -17,17 +17,18 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::edit::{self, Addition, EditError, Node};
-use crate::error::{Code, Diagnostic, LoadError};
-use crate::input::{self, Format};
-use crate::raster::Image;
-use crate::{load_str, render};
+use crate::common::Image;
+use crate::common::error::{Code, Diagnostic, LoadError};
+use crate::render;
+use crate::worksheet::edit::{self, Addition, EditError, Node};
+use crate::worksheet::input::{self, Format};
+use crate::worksheet::load_str;
 
 /// Default `--max-colors`.
 pub const DEFAULT_MAX_COLORS: usize = 256;
 /// Bound on what the PNG decoder may allocate: the default of
 /// `--max-image-size`.
-pub const DEFAULT_MAX_DECODE_BYTES: usize = crate::export::DEFAULT_MAX_IMAGE_SIZE as usize;
+pub const DEFAULT_MAX_DECODE_BYTES: usize = crate::common::DEFAULT_MAX_IMAGE_SIZE as usize;
 
 /// What to import and how.
 #[derive(Debug, Clone)]
@@ -313,7 +314,7 @@ pub fn run_with(options: &ImportOptions, editor: Editor) -> Result<Imported, Imp
     let colors = palette_entries.as_ref().map_or_else(
         || {
             let mut seen: Vec<_> = image.pixels().to_vec();
-            seen.retain(|p| *p != crate::raster::TRANSPARENT);
+            seen.retain(|p| *p != crate::common::TRANSPARENT);
             seen.sort_by_key(|p| p.0);
             seen.dedup();
             seen.len()
@@ -438,7 +439,7 @@ fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Rgba;
+    use crate::common::Rgba;
 
     #[test]
     fn pixel_check_catches_a_rendering_mismatch() {

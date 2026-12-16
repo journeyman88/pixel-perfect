@@ -14,7 +14,7 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use crate::codec::OutputFormat;
-use crate::manifest::{self, Paths, Problem};
+use crate::output::manifest::{self, Paths, Problem};
 
 /// What [`remove`] did. Every path is joined to the root.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

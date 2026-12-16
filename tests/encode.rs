@@ -8,8 +8,7 @@ mod images;
 
 use images::{chunk_data, chunks, decode, header};
 use pixel_perfect::codec::png::{self, Encoding};
-use pixel_perfect::model::Rgba;
-use pixel_perfect::raster::{Image, TRANSPARENT};
+use pixel_perfect::common::{Image, Rgba, TRANSPARENT};
 
 /// A 1-row image with `n` distinct opaque colors.
 fn with_colors(n: u32) -> Image {

@@ -61,7 +61,7 @@ mod tests {
     /// The `char` pattern of the embedded schema.
     fn schema_pattern() -> String {
         let schema: serde_json::Value =
-            serde_json::from_str(crate::schema::WORKSHEET_SCHEMA).unwrap();
+            serde_json::from_str(crate::common::schema::WORKSHEET_SCHEMA).unwrap();
         schema["$defs"]["color"]["properties"]["char"]["pattern"]
             .as_str()
             .unwrap()

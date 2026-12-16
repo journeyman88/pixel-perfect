@@ -525,7 +525,7 @@ fn errors_are_collected_not_stopped_at_the_first() {
 
 fn sequence_doc() -> serde_json::Value {
     let text = std::fs::read_to_string(common::fixture("valid/sequence.yaml")).unwrap();
-    pixel_perfect::input::parse(&text, Format::Yaml).unwrap()
+    pixel_perfect::worksheet::input::parse(&text, Format::Yaml).unwrap()
 }
 
 fn sequence_errors(changes: &[(&str, serde_json::Value)]) -> Vec<pixel_perfect::Diagnostic> {

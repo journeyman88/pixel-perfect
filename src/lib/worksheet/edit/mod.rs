@@ -15,7 +15,7 @@ pub mod yaml;
 
 use serde_json::Value;
 
-use crate::input::Format;
+use crate::worksheet::input::Format;
 
 /// A value to insert, with enough style to write it naturally.
 #[derive(Debug, Clone, PartialEq)]

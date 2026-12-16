@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 The pixel-perfect Authors
 
-//! Rasterization of resolved resources into images.
+//! Rendering: resolved resources become images, static or over time.
+//!
+//! This module draws sprites and static resources; [`compose`] composites
+//! panels and scenes, and [`animate`] renders animated resources frame by
+//! frame.
 
-use crate::model::Collection;
-use crate::raster::{Image, TRANSPARENT};
-use crate::semantic::ResolvedWorksheet;
-use crate::{compose, resolve};
+use crate::worksheet::model::Collection;
+pub mod animate;
+pub mod compose;
+pub mod transform;
+
+use crate::common::{Image, TRANSPARENT};
+use crate::worksheet::resolve;
+use crate::worksheet::semantic::ResolvedWorksheet;
 
 /// Rasterizes the sprite `id`: each character becomes its palette color and
 /// `.` becomes transparent.

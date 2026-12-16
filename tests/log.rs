@@ -15,8 +15,7 @@ use std::process::{Command, Output};
 use common::{fixture, log_codes, log_lines};
 use images::rgba_png;
 use pixel_perfect::Code;
-use pixel_perfect::model::Rgba;
-use pixel_perfect::raster::Image;
+use pixel_perfect::common::{Image, Rgba};
 use serde_json::{Value, json};
 
 fn bin() -> Command {
@@ -77,7 +76,7 @@ fn clean_render(dir: &Path, id: &str) -> (i32, Vec<Value>) {
 
 /// A 3x2 image with 4 visible colors.
 fn small() -> Image {
-    const T: Rgba = pixel_perfect::raster::TRANSPARENT;
+    const T: Rgba = pixel_perfect::common::TRANSPARENT;
     Image::new(
         3,
         2,

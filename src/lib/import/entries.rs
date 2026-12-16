@@ -5,16 +5,16 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::edit::Node;
-use crate::error::Code;
+use crate::common::error::Code;
+use crate::common::{Image, Rgba, TRANSPARENT};
 use crate::import::alphabet;
-use crate::model::{Rgba, Worksheet};
-use crate::raster::{Image, TRANSPARENT};
-use crate::resolve;
+use crate::worksheet::edit::Node;
+use crate::worksheet::model::{Worksheet, alpha_to_u8};
+use crate::worksheet::resolve;
 
 /// Writes an 8-bit alpha as the decimal the engine converts back to it:
 /// `None` for 255 (omitted), otherwise the shortest, then smallest, decimal
-/// `a` with `Rgba::alpha_to_u8(a) == alpha`.
+/// `a` with `alpha_to_u8(a) == alpha`.
 pub fn format_alpha(alpha: u8) -> Option<String> {
     if alpha == 255 {
         return None;
@@ -26,7 +26,7 @@ pub fn format_alpha(alpha: u8) -> Option<String> {
         let scale = 10u32.pow(digits);
         for k in 1..scale {
             let a = f64::from(k) / f64::from(scale);
-            if Rgba::alpha_to_u8(a) == alpha {
+            if alpha_to_u8(a) == alpha {
                 let text = format!("{a:.prec$}", prec = digits as usize);
                 return Some(text);
             }
@@ -213,7 +213,7 @@ mod tests {
                 None => assert_eq!(a, 255),
                 Some(text) => {
                     let parsed: f64 = text.parse().unwrap();
-                    assert_eq!(Rgba::alpha_to_u8(parsed), a, "{text}");
+                    assert_eq!(alpha_to_u8(parsed), a, "{text}");
                     let digits = text.split('.').nth(1).map_or(0, str::len);
                     assert!(digits <= 3, "{text}");
                 }

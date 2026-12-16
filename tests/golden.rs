@@ -13,7 +13,8 @@ mod images;
 
 use std::path::{Path, PathBuf};
 
-use pixel_perfect::export::{self, OutputFormat, RenderOptions};
+use pixel_perfect::codec::png;
+use pixel_perfect::output::{self, OutputFormat, RenderOptions};
 
 fn render_to(
     fixture: &str,
@@ -26,7 +27,7 @@ fn render_to(
     let path = common::fixture(fixture);
     let text = std::fs::read_to_string(&path).unwrap();
     let input = pixel_perfect::Format::from_path(&path).unwrap();
-    let mut doc = pixel_perfect::input::parse(&text, input).unwrap();
+    let mut doc = pixel_perfect::worksheet::input::parse(&text, input).unwrap();
     doc.as_object_mut().unwrap().remove("exports");
     let ws = common::load(doc);
     let options = RenderOptions {
@@ -35,11 +36,11 @@ fn render_to(
         scale,
         safe_build,
         single_frames,
-        max_image_size: Some(export::DEFAULT_MAX_IMAGE_SIZE),
+        max_image_size: Some(pixel_perfect::common::DEFAULT_MAX_IMAGE_SIZE),
         ids: None,
         clean: false,
     };
-    export::render(&ws, &options).unwrap();
+    output::render(&ws, &options).unwrap();
 }
 
 /// Files under `dir`, relative, sorted.
@@ -328,7 +329,7 @@ fn golden_manifests_match_the_schema() {
 /// specification defines, gives exactly the rendered frames of its resource.
 #[test]
 fn golden_apngs_decode_to_the_rendered_frames() {
-    use pixel_perfect::animate::Animation;
+    use pixel_perfect::render::animate::Animation;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
     let mut checked = 0;
     for (name, fixture) in [
@@ -348,12 +349,12 @@ fn golden_apngs_decode_to_the_rendered_frames() {
                 continue;
             }
             let pointer = entry["id"].as_str().unwrap();
-            let (collection, id) = pixel_perfect::model::split_pointer(pointer).unwrap();
+            let (collection, id) = pixel_perfect::worksheet::model::split_pointer(pointer).unwrap();
             let bytes =
                 std::fs::read(root.join(name).join(entry["path"].as_str().unwrap())).unwrap();
             let (decoded, _) = images::decode_apng(&bytes);
             let animation = Animation::new(&ws, collection, id).unwrap();
-            let expected = animation.frames();
+            let expected = png::apng_frames(&animation);
             assert_eq!(decoded.len(), expected.len(), "{name}{pointer}");
             for (i, (frame, (image, _))) in decoded.iter().zip(&expected).enumerate() {
                 assert!(

@@ -8,10 +8,11 @@ mod common;
 
 use common::load;
 use pixel_perfect::ResolvedWorksheet;
-use pixel_perfect::animate::{self, Animation, LayerState, sequence_state};
-use pixel_perfect::model::Collection;
-use pixel_perfect::raster::{Image, TRANSPARENT};
-use pixel_perfect::{compose, render};
+use pixel_perfect::codec::png;
+use pixel_perfect::common::{Image, TRANSPARENT};
+use pixel_perfect::render::animate::{self, Animation, LayerState, sequence_state};
+use pixel_perfect::render::{self, compose};
+use pixel_perfect::worksheet::model::Collection;
 use serde_json::{Value, json};
 
 // Worksheet builder. Palette `p` maps `A`..`H` to opaque colors whose red
@@ -85,8 +86,7 @@ fn anim<'a>(ws: &'a ResolvedWorksheet) -> Animation<'a> {
 }
 
 fn frames(ws: &ResolvedWorksheet) -> Vec<(String, u64)> {
-    anim(ws)
-        .frames()
+    png::apng_frames(&anim(ws))
         .iter()
         .map(|(i, t)| (show(i), *t))
         .collect()
@@ -306,7 +306,7 @@ fn loop_is_the_lcm_with_animated_layers() {
     );
     let a = anim(&ws);
     assert_eq!((a.loop_len, a.clock), (24, 2), "12 s");
-    let total: u64 = a.frames().iter().map(|f| f.1).sum();
+    let total: u64 = png::apng_frames(&a).iter().map(|f| f.1).sum();
     assert_eq!(total, a.loop_len);
 }
 

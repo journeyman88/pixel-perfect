@@ -18,11 +18,11 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
-use pixel_perfect::cleanup::{PruneError, Removal, RemoveFailure};
-use pixel_perfect::error::{Code, Diagnostic, Level, LoadError, Location};
-use pixel_perfect::export::{CleanSkipped, Notice, RenderError, RenderReport};
+use pixel_perfect::common::error::{Code, Diagnostic, Level, LoadError, Location};
 use pixel_perfect::import::{Imported, Problem};
-use pixel_perfect::manifest;
+use pixel_perfect::output::cleanup::{PruneError, Removal, RemoveFailure};
+use pixel_perfect::output::manifest;
+use pixel_perfect::output::{CleanSkipped, Notice, RenderError, RenderReport};
 
 use crate::skill::Installed;
 

@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 use common::{fixture, log_codes, log_lines};
-use pixel_perfect::export::OutputFormat;
+use pixel_perfect::output::OutputFormat;
 use serde_json::{Value, json};
 
 /// The files `tests/fixtures/prune/manifest.json` lists.

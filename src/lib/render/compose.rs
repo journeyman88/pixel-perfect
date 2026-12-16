@@ -4,10 +4,11 @@
 //! Compositing: the source-over rule, drawing with clipping, and rendering of
 //! static panels and scenes.
 
-use crate::model::{ElementSource, Panel, Rgba, Scene};
-use crate::raster::{self, Image, TRANSPARENT};
+use crate::common::{Image, Rgba, TRANSPARENT};
 use crate::render;
-use crate::semantic::ResolvedWorksheet;
+use crate::render::transform;
+use crate::worksheet::model::{ElementSource, Panel, Scene};
+use crate::worksheet::semantic::ResolvedWorksheet;
 
 /// `n / d` rounded half up: `floor((2n + d) / 2d)`.
 fn round(n: u32, d: u32) -> u32 {
@@ -135,7 +136,7 @@ pub fn panel(ws: &ResolvedWorksheet, id: &str) -> Image {
             let ElementSource::Sprite(sprite) = element.source() else {
                 unreachable!("panel {id:?} is animated");
             };
-            raster::apply_all(&render::sprite(ws, sprite), &element.transforms)
+            transform::apply_all(&render::sprite(ws, sprite), &element.transforms)
         })
         .collect();
     let items: Vec<Placed> = visible
