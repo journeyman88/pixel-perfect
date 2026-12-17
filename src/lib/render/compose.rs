@@ -58,11 +58,15 @@ pub fn draw(canvas: &mut Image, image: &Image, x: i64, y: i64) {
     }
     let stride = cw as usize;
     let pixels = canvas.pixels_mut();
+    let iw = image.width() as usize;
+    let (sx0, sx1) = ((x0 - x) as usize, (x1 - x) as usize);
     for cy in y0..y1 {
-        for cx in x0..x1 {
-            let src = image.get((cx - x) as u32, (cy - y) as u32);
-            let dst = &mut pixels[cy as usize * stride + cx as usize];
-            *dst = blend(src, *dst);
+        let sy = (cy - y) as usize;
+        let src = &image.pixels()[sy * iw + sx0..sy * iw + sx1];
+        let row = cy as usize * stride;
+        let dst = &mut pixels[row + x0 as usize..row + x1 as usize];
+        for (d, &s) in dst.iter_mut().zip(src) {
+            *d = blend(s, *d);
         }
     }
 }

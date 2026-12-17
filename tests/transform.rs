@@ -79,6 +79,26 @@ fn scale_integer_upscale() {
 }
 
 #[test]
+fn upscale_of_empty_images_is_empty() {
+    // Zero width: no rows to widen, only the height grows.
+    let up = Image::transparent(0, 3).upscale(2);
+    assert_eq!((up.width(), up.height()), (0, 6));
+    assert!(up.pixels().is_empty());
+    // Zero height.
+    let up = Image::transparent(3, 0).upscale(2);
+    assert_eq!((up.width(), up.height()), (6, 0));
+    assert!(up.pixels().is_empty());
+}
+
+#[test]
+fn upscale_repeats_each_pixel_as_a_block() {
+    assert_eq!(
+        rows(&img(&["AB", "CD"]).upscale(2)),
+        ["AABB", "AABB", "CCDD", "CCDD"]
+    );
+}
+
+#[test]
 fn scale_downscale() {
     let s = apply(
         &img(&["ABCD"]),

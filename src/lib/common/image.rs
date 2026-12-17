@@ -102,9 +102,30 @@ impl Image {
         if factor == 1 {
             return self.clone();
         }
-        Image::from_fn(self.width * factor, self.height * factor, |x, y| {
-            self.get(x / factor, y / factor)
-        })
+        if self.width == 0 {
+            // No rows to widen (and `chunks_exact(0)` panics): an empty
+            // image of the enlarged height, as for any other size.
+            return Image::transparent(0, self.height * factor);
+        }
+        // Row by row: widen one source row, then repeat it. The source is
+        // already canonical, so the result is too.
+        let f = factor as usize;
+        let (w, h) = (self.width as usize, self.height as usize);
+        let mut pixels = Vec::with_capacity(w * f * h * f);
+        for row in self.pixels.chunks_exact(w) {
+            let start = pixels.len();
+            for &p in row {
+                pixels.extend(std::iter::repeat_n(p, f));
+            }
+            for _ in 1..f {
+                pixels.extend_from_within(start..start + w * f);
+            }
+        }
+        Image {
+            width: self.width * factor,
+            height: self.height * factor,
+            pixels,
+        }
     }
 
     /// Like [`Image::upscale`], but lends `self` instead of copying it when
