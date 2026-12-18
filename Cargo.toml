@@ -16,6 +16,7 @@ include = [
     "/skills/**",
     "/docs/**",
     "/README.md",
+    "/CHANGELOG.md",
     "/CONTRIBUTING.md",
     "/AUTHORS",
     "/LICENSE",
