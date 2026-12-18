@@ -2,6 +2,23 @@
 // Copyright 2026 The pixel-perfect Authors
 
 //! pixel-perfect: renders lossless pixel art from declarative worksheets.
+//! <div class="warning">
+//!
+//! **This library is not a public API.** It exists to serve the
+//! `pixel-perfect` command line, and every release may change it in
+//! incompatible ways, including patch releases. Do not depend on it.
+//!
+//! To use pixel-perfect, install the command line (`cargo install
+//! pixel-perfect`) and drive it through its documented interfaces: the
+//! worksheet format, the `manifest.json` written by every render, and the
+//! JSON log (`--log-format json`). Those are versioned and described by the
+//! JSON Schemas that `pixel-perfect schema` prints.
+//!
+//! A library with a designed, stable API is planned as a separate crate
+//! (`pixel-perfect-core`). If you need one, please open an issue describing
+//! your use case: it will help shape that API.
+//!
+//! </div>
 //!
 //! Loading pipeline ([`worksheet`]): [`worksheet::input`] parses
 //! JSON/YAML/TOML into a JSON value, [`common::schema`] validates it against
