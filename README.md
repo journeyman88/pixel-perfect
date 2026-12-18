@@ -13,16 +13,31 @@ into a game engine are left to third-party tools. Every render writes a
 reliably. (see [`tools/`](tools/) for examples).
 
 > **Status:** early stage. Worksheets can be loaded and validated; sprites and
-> static panels and scenes render to PNG, and animations (flipbooks, timelines,
-> sequences, and panels or scenes that contain them) render to APNG. Existing PNG pixel art
-> can be imported into a worksheet. Development is planned with
+> static panels and scenes render to PNG or lossless WebP, and animations
+> (flipbooks, timelines, sequences, and panels or scenes that contain them) to
+> APNG or animated WebP. Existing PNG pixel art can be imported into a
+> worksheet. Development is planned with
 > [OpenSpec](https://github.com/Fission-AI/OpenSpec) (see [`openspec/`](openspec/)).
 
-## Usage
+## Install
+
+With Rust 1.88 or later:
 
 ```sh
-cargo build --release
+cargo install pixel-perfect --locked
 ```
+
+`--locked` builds with the dependency versions the release was tested with.
+Without it Cargo picks the newest compatible ones, and a different encoder
+version may write different bytes for the same pixels.
+
+To build from a clone of the repository instead, run
+`cargo build --release --locked`: the binary is `target/release/pixel-perfect`.
+
+The package also contains a Rust library, which is internal to the command
+line and not a public API.
+
+## Usage
 
 `validate` checks worksheets without writing anything. Every problem is
 printed as `<file>: <location>: <message>`, the location being a JSON Pointer
@@ -141,7 +156,7 @@ A heart, a darker variant, and a two-frame beating animation built from them:
 
 ```json
 {
-  "$schema": "./schema/worksheet.schema.json",
+  "$schema": "./worksheet.schema.json",
   "palettes": [
     {
       "id": "warm",
@@ -198,7 +213,14 @@ More worksheets are in [`examples/`](examples/).
 
 The worksheet format is defined by
 [`schema/worksheet.schema.json`](schema/worksheet.schema.json) (JSON Schema draft
-2020-12). Point the `$schema` field of a worksheet at it to get validation and
+2020-12). The command line has it built in; save a copy next to your worksheets
+with:
+
+```sh
+pixel-perfect schema worksheet > worksheet.schema.json
+```
+
+Point the `$schema` field of a worksheet at it to get validation and
 autocompletion in editors that support JSON Schema (VS Code, JetBrains IDEs, and
 YAML/TOML language servers).
 
